@@ -1,12 +1,3 @@
-// Local control panel: the real server on http://localhost:5070 with its own
-// MongoDB in .local-data/ (kept between runs) and a generated MASTER_KEY.
-//
-//   npm run local               start (the first run creates the owner login)
-//   npm run local -- --reset    wipe .local-data and start fresh
-//
-// The first run also registers two demo clients pointing at local panels
-// (updated-backend `npm run local` on 5055, and a second copy on 5056) and
-// writes their PLATFORM_* settings to LOCAL-ACCOUNTS.md.
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
@@ -16,6 +7,13 @@ const DATA = path.join(ROOT, ".local-data");
 const ACCOUNTS = path.join(ROOT, "LOCAL-ACCOUNTS.md");
 const PORT = Number(process.env.PORT) || 5070;
 const MONGO_PORT = Number(process.env.LOCAL_DB_PORT) || 27040;
+
+// Local panels (updated-backend `npm run local`, one copy per port).
+const DEMOS = [
+  { code: "demo-one", name: "Demo One (white label)", model: "white_label", port: 5055, db: 27030, plan: { share_percent: 20, share_basis: "ggr", monthly_fee: 25000 } },
+  { code: "demo-two", name: "Demo Two (sold)", model: "sold", port: 5056, db: 27031, plan: { monthly_fee: 15000, share_percent: 0 } },
+  { code: "demo-three", name: "Demo Three (white label, NGR)", model: "white_label", port: 5057, db: 27032, plan: { share_percent: 15, share_basis: "ngr", monthly_fee: 0, minimum: 10000 } },
+];
 
 const start = async () => {
   if (process.argv.includes("--reset")) fs.rmSync(DATA, { recursive: true, force: true });
@@ -30,21 +28,11 @@ const start = async () => {
   const mongoose = require("mongoose");
   await mongoose.connect(process.env.MONGO_URL);
   const { Client, User } = require("../src/models");
+  const { encrypt, newPlatformKey } = require("../src/crypto");
   if (!(await User.exists({}))) {
     const { hashPassword } = require("../src/auth");
-    const { encrypt, newPlatformKey } = require("../src/crypto");
     const password = `Owner-${crypto.randomBytes(6).toString("base64url")}`;
     await User.create({ name: "Owner", email: "owner@control.test", role: "owner", password: await hashPassword(password) });
-    const demos = [
-      { code: "demo-one", name: "Demo One (white label)", model: "white_label", port: 5055, plan: { share_percent: 20, share_basis: "ggr", monthly_fee: 25000 } },
-      { code: "demo-two", name: "Demo Two (sold)", model: "sold", port: 5056, plan: { monthly_fee: 15000, share_percent: 0 } },
-    ];
-    const lines = [];
-    for (const demo of demos) {
-      const key = newPlatformKey();
-      await Client.create({ code: demo.code, name: demo.name, model: demo.model, api_url: `http://localhost:${demo.port}`, key_enc: encrypt(key), plan: demo.plan, domains: { player: `http://localhost:${demo.port}`, admin: "" } });
-      lines.push(`| ${demo.name} | ${demo.port} | \`PLATFORM_CLIENT_CODE=${demo.code} PLATFORM_KEY=${key}\` |`);
-    }
     fs.writeFileSync(
       ACCOUNTS,
       `# Local control panel
@@ -57,21 +45,22 @@ For \`npm run local\` only (http://localhost:${PORT}; the web app in dev: http:/
 
 ## Demo clients
 
-Start each local panel with its settings, from \`updated-backend\`:
+Start each local panel with its settings, from \`updated-backend\`
+(\`PLATFORM_CLIENT_CODE=<code> PLATFORM_KEY=<key> LOCAL_API_PORT=<port> LOCAL_DB_PORT=<db> npm run local\`):
 
-| Client | API port | Settings |
-| --- | --- | --- |
-${lines.join("\n")}
-
-\`\`\`bash
-PLATFORM_CLIENT_CODE=demo-one PLATFORM_KEY=<key above> npm run local
-PLATFORM_CLIENT_CODE=demo-two PLATFORM_KEY=<key above> LOCAL_API_PORT=5056 LOCAL_DB_PORT=27031 npm run local
-\`\`\`
-
-\`npm run local -- --reset\` wipes the control panel's data and makes new logins and keys.
+| Client | API port | DB port | Settings |
+| --- | --- | --- | --- |
 `,
     );
-    console.log(`Created the owner and two demo clients (see ${path.basename(ACCOUNTS)}).`);
+    console.log(`Created the owner (see ${path.basename(ACCOUNTS)}).`);
+  }
+  // Register any demo client that isn't there yet (a later run adds new ones).
+  for (const demo of DEMOS) {
+    if (await Client.exists({ code: demo.code })) continue;
+    const key = newPlatformKey();
+    await Client.create({ code: demo.code, name: demo.name, model: demo.model, api_url: `http://localhost:${demo.port}`, key_enc: encrypt(key), plan: demo.plan, domains: { player: `http://localhost:${demo.port}`, admin: "" } });
+    fs.appendFileSync(ACCOUNTS, `| ${demo.name} | ${demo.port} | ${demo.db} | \`PLATFORM_CLIENT_CODE=${demo.code} PLATFORM_KEY=${key}\` |\n`);
+    console.log(`Registered demo client ${demo.code} (settings in ${path.basename(ACCOUNTS)}).`);
   }
   await mongoose.disconnect();
   require("../src/server").start();
