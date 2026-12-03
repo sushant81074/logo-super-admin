@@ -1,0 +1,26 @@
+{
+  "name": "superadmin-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The provider's control panel: every client panel (white label or sold) in one place.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "local": "node scripts/local.js",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\""
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.6",
+    "dotenv": "^16.0.3",
+    "express": "^4.18.2",
+    "express-async-errors": "^3.1.1",
+    "express-rate-limit": "^6.7.0",
+    "helmet": "^6.0.1",
+    "mongoose": "^7.0.2"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^10.1.2"
+  }
+}

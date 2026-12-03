@@ -1,0 +1,84 @@
+@import "./fonts.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* Dark premium casino theme: deep navy surfaces, gold accent, emerald wins */
+  :root {
+    --background: 236 32% 5%;
+    --foreground: 40 25% 94%;
+    --card: 236 28% 8%;
+    --card-foreground: 40 25% 94%;
+    --popover: 236 28% 9%;
+    --popover-foreground: 40 25% 94%;
+    --primary: 34 92% 57%;
+    --primary-foreground: 236 40% 7%;
+    --secondary: 236 22% 13%;
+    --secondary-foreground: 40 25% 94%;
+    --muted: 236 22% 12%;
+    --muted-foreground: 234 14% 62%;
+    --accent: 236 22% 15%;
+    --accent-foreground: 40 25% 96%;
+    --destructive: 0 74% 58%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 162 70% 41%;
+    --success-foreground: 0 0% 100%;
+    --border: 236 20% 15%;
+    --input: 236 20% 18%;
+    --ring: 34 92% 57%;
+    --radius: 0.75rem;
+
+    --sidebar: 236 32% 6.5%;
+    --sidebar-foreground: 234 16% 72%;
+    --sidebar-border: 236 20% 13%;
+
+    --shell-sidebar-width: 264px;
+    --shell-topbar-height: 68px;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-display tracking-tight;
+  }
+}
+
+@layer components {
+  .surface-panel {
+    @apply rounded-xl border bg-card text-card-foreground shadow-card;
+  }
+
+  .text-gold-gradient {
+    background: linear-gradient(180deg, #fff1d6 0%, #f8bd5c 45%, #d9801f 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .bg-felt {
+    background-image:
+      radial-gradient(1200px 600px at 10% -10%, hsl(34 92% 57% / 0.08), transparent 60%),
+      radial-gradient(900px 500px at 110% 10%, hsl(162 70% 41% / 0.07), transparent 60%);
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+}
