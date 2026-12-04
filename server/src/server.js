@@ -3,6 +3,8 @@ const mongoose = require("mongoose");
 
 const config = require("./config");
 const { createApp } = require("./app");
+const { startAlerts } = require("./alerts");
+const { startPlayerSync } = require("./players");
 const { startEnforcer } = require("./billing.service");
 const { Client } = require("./models");
 const panel = require("./panel");
@@ -25,6 +27,8 @@ const start = async () => {
   server.listen(config.port, () => console.log(`Control panel on http://localhost:${config.port}`));
 
   startEnforcer();
+  startAlerts();
+  startPlayerSync();
   // Every panel's health every 2 minutes, so the client list stays current.
   const sweep = async () => panel.forEachClient(await Client.find({ archived: false }), (c) => panel.check(c)).catch((e) => console.error("Health sweep failed:", e.message));
   setInterval(sweep, 2 * 60 * 1000).unref();

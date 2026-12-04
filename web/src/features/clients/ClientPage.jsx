@@ -6,7 +6,7 @@ import { api } from "@/api/client";
 import { useAction, useCan, useClient, useClientAdmins, useClientInfo, useClientLogs, useClientReport, useInvoices, usePayments } from "@/api/hooks";
 import { useConfirm } from "@/app/confirm";
 import { InvoiceTable, OneOffInvoiceDialog, PaymentDialog } from "@/features/billing/parts";
-import { LEVELS, LevelBadge, ModelBadge } from "@/lib/levels";
+import { LEVELS, LevelBadge, ModelBadge, ProductBadge } from "@/lib/levels";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { formatINR } from "@/lib/utils";
 import { DataTable } from "@/shared/data-table";
@@ -16,8 +16,10 @@ import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/ui/dialog";
 import { Input } from "@/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 
+import { BrandTab } from "./BrandTab";
 import { ClientDialog, KeyDialog, StateDialog } from "./dialogs";
 
 function Business({ client }) {
@@ -37,9 +39,9 @@ function Business({ client }) {
         <StatCard label="Deposits" value={formatINR(t.deposits)} hint={`${formatNumber(t.deposit_count, 0)} deposits`} />
         <StatCard label="Withdrawals paid" value={formatINR(t.withdrawals)} hint={`Pending ${formatINR(rep?.pending?.withdrawals?.amount)} (${rep?.pending?.withdrawals?.count ?? 0})`} />
         <StatCard label="Players" value={formatNumber(rep?.players?.active, 0)} hint={`active · ${formatNumber(rep?.players?.new, 0)} new · ${formatNumber(rep?.players?.total, 0)} total`} />
-        <StatCard label="Player balances now" value={formatINR(rep?.balances?.main)} hint={`Bonus ${formatINR(rep?.balances?.bonus)}`} />
+        <StatCard label="Player balances now" value={formatINR(rep?.balances?.main)} hint={`${client.product === "matka" ? "Not yet withdrawable" : "Bonus"} ${formatINR(rep?.balances?.bonus)}`} />
       </div>
-      <Panel title="Games" bodyClassName="p-0 pb-2">
+      <Panel title={client.product === "matka" ? "Markets" : "Games"} bodyClassName="p-0 pb-2">
         <DataTable
           loading={isFetching && !rep}
           rows={rep?.games ?? []}
@@ -58,13 +60,52 @@ function Business({ client }) {
   );
 }
 
+// The roles a client's own admins can have, per product (each panel enforces its own).
+const ADMIN_ROLES = {
+  games: [
+    ["owner", "Owner: everything, manages the team"],
+    ["admin", "Admin: everything, manages roles below it"],
+    ["manager", "Manager: approvals, players, agents"],
+    ["agent", "Agent: only their own players"],
+    ["finance", "Finance: deposits, withdrawals, balances"],
+    ["support", "Support: players and bans"],
+    ["viewer", "Viewer: reads only"],
+  ],
+  matka: [
+    ["superadmin", "Super admin: everything"],
+    ["admin", "Admin: everything, manages roles below it"],
+    ["manager", "Manager: results, approvals, players, agents"],
+    ["operator", "Operator: results, markets, players"],
+    ["finance", "Finance: deposits and withdrawals"],
+  ],
+};
+
+function RoleSelect({ product, value, onChange, disabled }) {
+  const roles = ADMIN_ROLES[product] ?? ADMIN_ROLES.games;
+  return (
+    <Select value={value} onValueChange={onChange} disabled={disabled}>
+      <SelectTrigger className="h-8">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {roles.map(([v, label]) => (
+          <SelectItem key={v} value={v}>
+            {label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 function Admins({ client }) {
   const can = useCan();
   const confirm = useConfirm();
   const { data, error, isLoading } = useClientAdmins(client.id);
   const [adding, setAdding] = useState(false);
   const [resetting, setResetting] = useState(null);
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const defaultRole = (ADMIN_ROLES[client.product] ?? ADMIN_ROLES.games)[0][0];
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: defaultRole });
   const create = useAction(() => api.post(`clients/${client.id}/admins`, form), { invalidate: ["client-admins"], success: "Admin added." });
   const update = useAction(({ id, body }) => api.patch(`clients/${client.id}/admins/${id}`, body), { invalidate: ["client-admins"], success: "Saved." });
   const operate = can("panel.operate");
@@ -89,6 +130,18 @@ function Admins({ client }) {
         columns={[
           { key: "name", header: "Name", cell: (a) => <span className="font-medium">{a.name}</span> },
           { key: "email", header: "Email" },
+          {
+            key: "role",
+            header: "Role",
+            cell: (a) =>
+              operate ? (
+                <div className="w-56">
+                  <RoleSelect product={client.product} value={a.role ?? defaultRole} onChange={(role) => update.mutate({ id: a.id, body: { role } })} />
+                </div>
+              ) : (
+                <Badge variant="outline">{a.role ?? defaultRole}</Badge>
+              ),
+          },
           { key: "state", header: "State", cell: (a) => <Badge variant={a.disabled ? "destructive" : "success"}>{a.disabled ? "Disabled" : "Active"}</Badge> },
           { key: "created", header: "Since", cell: (a) => formatDateTime(a.created_at) },
           operate && {
@@ -108,7 +161,7 @@ function Admins({ client }) {
           },
         ].filter(Boolean)}
       />
-      <Dialog open={adding || Boolean(resetting)} onOpenChange={(o) => !o && (setAdding(false), setResetting(null), setForm({ name: "", email: "", password: "" }))}>
+      <Dialog open={adding || Boolean(resetting)} onOpenChange={(o) => !o && (setAdding(false), setResetting(null), setForm({ name: "", email: "", password: "", role: defaultRole }))}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>{resetting ? `New password for ${resetting.email}` : "Add an admin to this panel"}</DialogTitle>
@@ -122,7 +175,7 @@ function Admins({ client }) {
               if (ok) {
                 setAdding(false);
                 setResetting(null);
-                setForm({ name: "", email: "", password: "" });
+                setForm({ name: "", email: "", password: "", role: defaultRole });
               }
             }}
           >
@@ -133,6 +186,9 @@ function Admins({ client }) {
                 </Field>
                 <Field label="Email">
                   <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
+                </Field>
+                <Field label="Role">
+                  <RoleSelect product={client.product} value={form.role} onChange={(role) => setForm({ ...form, role })} />
                 </Field>
               </>
             )}
@@ -313,7 +369,7 @@ export default function ClientPage() {
       <PageHeader
         title={
           <span className="flex flex-wrap items-center gap-3">
-            {client.name} <ModelBadge model={client.model} /> <LevelBadge level={live?.level ?? client.status?.level} reachable={info ? true : client.status?.reachable} />
+            {client.name} <ProductBadge product={client.product} /> <ModelBadge model={client.model} /> <LevelBadge level={live?.level ?? client.status?.level} reachable={info ? true : client.status?.reachable} />
           </span>
         }
         description={live && live.level !== "active" ? `${LEVELS[live.level]?.label} since ${formatDateTime(live.since)} by ${live.by}: “${live.reason}”` : client.domains?.player || client.api_url}
@@ -347,8 +403,10 @@ export default function ClientPage() {
           <span>Version {info.version}</span>
           <span>Up {Math.round(info.uptime_s / 3600)}h</span>
           <span>{formatNumber(info.players, 0)} players · {info.admins} admins</span>
-          <span>Sports {info.sportsbook ? `on (tenant ${info.sports_tenant})` : "off"}</span>
-          <span>{info.games.total - info.games.off.length}/{info.games.total} games on</span>
+          {info.product !== "matka" && <span>Sports {info.sportsbook ? `on (tenant ${info.sports_tenant})` : "off"}</span>}
+          <span>
+            {info.games.total - info.games.off.length}/{info.games.total} {info.product === "matka" ? "markets" : "games"} on
+          </span>
           <span>Database {info.db ? "ok" : "down"}</span>
         </div>
       )}
@@ -360,6 +418,7 @@ export default function ClientPage() {
           <TabsTrigger value="business">Business</TabsTrigger>
           {can("billing.read") && <TabsTrigger value="billing">Billing</TabsTrigger>}
           {can("panel.read") && <TabsTrigger value="admins">Admins</TabsTrigger>}
+          {can("panel.read") && <TabsTrigger value="brand">Brand</TabsTrigger>}
           {can("audit.read") && <TabsTrigger value="activity">Activity</TabsTrigger>}
           <TabsTrigger value="settings">Settings</TabsTrigger>
         </TabsList>
@@ -371,6 +430,9 @@ export default function ClientPage() {
         </TabsContent>
         <TabsContent value="admins" className="mt-4">
           <Admins client={client} />
+        </TabsContent>
+        <TabsContent value="brand" className="mt-4">
+          <BrandTab client={client} />
         </TabsContent>
         <TabsContent value="activity" className="mt-4">
           <ActivityTab client={client} />

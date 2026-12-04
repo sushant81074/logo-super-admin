@@ -38,6 +38,8 @@ router.post("/bulk/call", allow("panel.operate", "bulk.run"), async (req, res) =
   if (!ADMIN_PATH.test(String(path ?? ""))) return bad(res, "path must be one of the panel's admin tools (/api/v1/admin/... or /api/v1/<game>/admin/...).");
   const clients = await svc.pick(which);
   if (!clients.length) return bad(res, "No clients chosen.");
+  // The games and matka panels have different admin tools: one product per call.
+  if (new Set(clients.map((c) => c.product ?? "games")).size > 1) return bad(res, "Choose clients of one product (games or matka): their admin tools differ.");
   const results = await panel.forEachClient(clients, (c) => panel.call(c, { method: verb, path, body: verb === "GET" ? undefined : body ?? {}, actor: req.user.email }));
   const rows = outcome(clients, results);
   if (verb !== "GET") audit(req, "bulk.call", { detail: { method: verb, path, clients: rows.map((r) => r.code), ...summary(rows) } });
@@ -46,7 +48,8 @@ router.post("/bulk/call", allow("panel.operate", "bulk.run"), async (req, res) =
 
 // Every game's switch on every client: { games: [...], clients: [{ id, name, switches: { key: on } }] }.
 router.get("/bulk/game-switches", allow("panel.read"), async (req, res) => {
-  const clients = await svc.pick(req.query.clients ? String(req.query.clients).split(",") : "all");
+  // Game switches are a games-panel tool; matka panels switch markets in their own admin.
+  const clients = (await svc.pick(req.query.clients ? String(req.query.clients).split(",") : "all")).filter((c) => (c.product ?? "games") === "games");
   const results = await panel.forEachClient(clients, (c) => panel.call(c, { path: "/api/v1/game-switch/admin", actor: req.user.email }));
   const games = new Map();
   const rows = clients.map((c, i) => {
@@ -66,7 +69,7 @@ router.get("/bulk/game-switches", allow("panel.read"), async (req, res) => {
 router.put("/bulk/game-switch", allow("panel.operate", "bulk.run"), async (req, res) => {
   const { clients: which, game, on, reason = "" } = req.body ?? {};
   if (!/^[\w-]+$/.test(String(game ?? "")) || typeof on !== "boolean") return bad(res, "Send game and on (true or false).");
-  const clients = await svc.pick(which);
+  const clients = (await svc.pick(which)).filter((c) => (c.product ?? "games") === "games");
   if (!clients.length) return bad(res, "No clients chosen.");
   const results = await panel.forEachClient(clients, (c) => panel.call(c, { method: "PUT", path: `/api/v1/game-switch/admin/${game}`, body: { on, reason }, actor: req.user.email }));
   const rows = outcome(clients, results);

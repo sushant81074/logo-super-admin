@@ -17,6 +17,7 @@ const BLANK = {
   code: "",
   name: "",
   model: "white_label",
+  product: "games",
   api_url: "https://",
   domains: { player: "", admin: "" },
   contact: { name: "", email: "", phone: "" },
@@ -42,7 +43,7 @@ export function ClientDialog({ open, onOpenChange, client, onCreated }) {
 
   const save = useAction(
     () => {
-      const body = { name: form.name, model: form.model, api_url: form.api_url, domains: form.domains, contact: form.contact, plan: form.plan, notes: form.notes, tags: form.tags };
+      const body = { name: form.name, model: form.model, product: form.product, api_url: form.api_url, domains: form.domains, contact: form.contact, plan: form.plan, notes: form.notes, tags: form.tags };
       return client ? api.patch(`clients/${client.id}`, body) : api.post("clients", { ...body, code: form.code });
     },
     {
@@ -83,6 +84,17 @@ export function ClientDialog({ open, onOpenChange, client, onCreated }) {
                 <SelectContent>
                   <SelectItem value="white_label">White label (we run it, revenue share)</SelectItem>
                   <SelectItem value="sold">Sold (client owns it; hosting fee optional)</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label="Product" hint={client ? "Fixed once the client is registered." : "Which panel the client runs."}>
+              <Select value={form.product} onValueChange={(v) => set("product", v)} disabled={Boolean(client)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="games">Games panel (casino games, sports, fantasy)</SelectItem>
+                  <SelectItem value="matka">Matka panel (Delhi Matka markets)</SelectItem>
                 </SelectContent>
               </Select>
             </Field>

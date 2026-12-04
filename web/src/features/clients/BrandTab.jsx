@@ -1,0 +1,222 @@
+import { useEffect, useMemo, useState } from "react";
+import { ImageUp, RotateCcw, Trash2 } from "lucide-react";
+
+import { api } from "@/api/client";
+import { useAction, useCan, useClientBrand } from "@/api/hooks";
+import { Field, Panel } from "@/shared/page";
+import { Button } from "@/ui/button";
+import { Input } from "@/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
+
+// Theme presets each product's sites know (the panel refuses any other).
+const THEMES = {
+  games: [
+    { value: "midnight", label: "Midnight (dark casino)" },
+    { value: "saffron", label: "Saffron (light exchange)" },
+  ],
+  matka: [{ value: "default", label: "Default" }],
+};
+const LAYOUTS = [
+  { value: "auto", label: "The theme’s own" },
+  { value: "classic", label: "Classic (sidebar lobby)" },
+  { value: "exchange", label: "Exchange (top menu, sports first)" },
+];
+const LIMITS = { logo: 256 * 1024, favicon: 64 * 1024 };
+const SUPPORT = [
+  ["whatsapp", "WhatsApp", "+91 98xxxxxxxx"],
+  ["telegram", "Telegram", "@handle or link"],
+  ["email", "Email", "support@client.com"],
+  ["phone", "Phone", "+91 …"],
+];
+
+const fromBrand = (b) => ({
+  name: b?.name ?? "",
+  short_name: b?.short_name ?? "",
+  theme: b?.theme ?? "",
+  layout: !b || b.layout_auto ? "auto" : b.layout,
+  primary: b?.primary ?? "",
+  domain: b?.domain ?? "",
+  support: { whatsapp: "", telegram: "", email: "", phone: "", ...Object.fromEntries(Object.entries(b?.support ?? {}).map(([k, v]) => [k, v ?? ""])) },
+});
+
+const readImage = (file, max) =>
+  new Promise((resolve, reject) => {
+    if (file.size > max) return reject(new Error(`At most ${max / 1024} KB.`));
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Couldn’t read that file."));
+    reader.readAsDataURL(file);
+  });
+
+function ImageField({ label, hint, current, value, onChange, max }) {
+  const [error, setError] = useState("");
+  // value: undefined = unchanged, null = remove, "data:…" = new.
+  const shown = value === undefined ? current : value;
+  return (
+    <Field label={label} hint={hint} error={error}>
+      <div className="flex items-center gap-3">
+        <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-lg border bg-muted/30">
+          {shown ? <img src={shown} alt="" className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-muted-foreground">None</span>}
+        </div>
+        <Button type="button" variant="outline" size="sm" asChild>
+          <label className="cursor-pointer">
+            <ImageUp /> Choose
+            <input
+              type="file"
+              accept="image/png,image/webp,image/jpeg,image/svg+xml,image/x-icon"
+              className="sr-only"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file) return;
+                setError("");
+                try {
+                  onChange(await readImage(file, max));
+                } catch (err) {
+                  setError(err.message);
+                }
+              }}
+            />
+          </label>
+        </Button>
+        {shown && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => onChange(null)}>
+            <Trash2 /> Remove
+          </Button>
+        )}
+      </div>
+    </Field>
+  );
+}
+
+/** The client's brand: what its sites and admin panel call themselves and how they look. */
+export function BrandTab({ client }) {
+  const can = useCan();
+  const operate = can("panel.operate");
+  const { data: brand, error, isLoading } = useClientBrand(client.id);
+  const [form, setForm] = useState(fromBrand(null));
+  const [images, setImages] = useState({});
+  useEffect(() => {
+    if (brand) {
+      setForm(fromBrand(brand));
+      setImages({});
+    }
+  }, [brand]);
+
+  const absolute = (url) => (url ? `/api/clients/${client.id}/panel${url}` : null);
+  const original = useMemo(() => fromBrand(brand), [brand]);
+
+  // Only what changed goes to the panel.
+  const changes = useMemo(() => {
+    const out = {};
+    for (const key of ["name", "short_name", "theme", "primary", "domain"]) if (form[key] !== original[key]) out[key] = form[key];
+    if (form.layout !== original.layout) out.layout = form.layout === "auto" ? "" : form.layout;
+    const support = Object.fromEntries(Object.entries(form.support).filter(([k, v]) => v !== original.support[k]));
+    if (Object.keys(support).length) out.support = support;
+    for (const [key, value] of Object.entries(images)) if (value !== undefined) out[key] = value;
+    return out;
+  }, [form, original, images]);
+  const dirty = Object.keys(changes).length > 0;
+
+  const save = useAction(() => api.put(`clients/${client.id}/brand`, changes), { invalidate: ["client-brand"], success: "Brand saved. The client’s sites pick it up on their next load." });
+  const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
+  const themes = THEMES[client.product] ?? THEMES.games;
+
+  if (error) return <p className="text-sm text-destructive">{error.message}</p>;
+  if (isLoading) return null;
+  return (
+    <form
+      className="grid gap-4 xl:grid-cols-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <Panel title="Name and look" description="Shown on the client’s site, apps and admin panel. Empty fields use the panel’s defaults.">
+        <fieldset disabled={!operate} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Name" hint="Up to 40 characters.">
+              <Input value={form.name} maxLength={40} onChange={(e) => set("name", e.target.value)} />
+            </Field>
+            <Field label="Short name" hint="On game art and app icons; up to 12.">
+              <Input value={form.short_name} maxLength={12} onChange={(e) => set("short_name", e.target.value)} />
+            </Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Theme">
+              <Select value={form.theme || themes[0].value} onValueChange={(v) => set("theme", v)} disabled={!operate}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {themes.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>
+                      {t.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            {client.product !== "matka" && (
+              <Field label="Layout">
+                <Select value={form.layout} onValueChange={(v) => set("layout", v)} disabled={!operate}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {LAYOUTS.map((l) => (
+                      <SelectItem key={l.value} value={l.value}>
+                        {l.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+          </div>
+          <Field label="Accent colour" hint="Buttons, links and highlights. Clear it to use the theme’s own.">
+            <div className="flex items-center gap-2">
+              <input type="color" aria-label="Accent colour" className="h-9 w-12 cursor-pointer rounded-md border bg-transparent" value={form.primary || "#f5a524"} onChange={(e) => set("primary", e.target.value)} />
+              <Input className="w-32 font-mono" placeholder="Theme’s own" value={form.primary} onChange={(e) => set("primary", e.target.value.trim())} pattern="#[0-9a-fA-F]{6}" />
+              {form.primary && (
+                <Button type="button" variant="ghost" size="sm" onClick={() => set("primary", "")}>
+                  <RotateCcw /> Theme’s own
+                </Button>
+              )}
+            </div>
+          </Field>
+          <Field label="Site address" hint="e.g. https://client.com">
+            <Input value={form.domain} onChange={(e) => set("domain", e.target.value)} placeholder="https://" />
+          </Field>
+        </fieldset>
+      </Panel>
+      <div className="space-y-4">
+        <Panel title="Logo and icon">
+          <fieldset disabled={!operate} className="space-y-4">
+            <ImageField label="Logo" hint="PNG, WebP, JPEG or SVG, up to 256 KB. A wide logo on a transparent background works best." current={absolute(brand?.logo_url)} value={images.logo} onChange={(v) => setImages((i) => ({ ...i, logo: v }))} max={LIMITS.logo} />
+            <ImageField label="Favicon" hint="Square, up to 64 KB." current={absolute(brand?.favicon_url)} value={images.favicon} onChange={(v) => setImages((i) => ({ ...i, favicon: v }))} max={LIMITS.favicon} />
+          </fieldset>
+        </Panel>
+        <Panel title="Support contacts" description="Where the client’s players are sent for help.">
+          <fieldset disabled={!operate} className="grid gap-4 sm:grid-cols-2">
+            {SUPPORT.map(([key, label, placeholder]) => (
+              <Field key={key} label={label}>
+                <Input value={form.support[key]} placeholder={placeholder} onChange={(e) => setForm((f) => ({ ...f, support: { ...f.support, [key]: e.target.value } }))} />
+              </Field>
+            ))}
+          </fieldset>
+        </Panel>
+        {operate && (
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" disabled={!dirty} onClick={() => (setForm(original), setImages({}))}>
+              Undo changes
+            </Button>
+            <Button type="submit" disabled={!dirty} loading={save.isPending}>
+              Save brand
+            </Button>
+          </div>
+        )}
+      </div>
+    </form>
+  );
+}

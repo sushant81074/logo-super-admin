@@ -65,7 +65,9 @@ export default function OverviewPage() {
       cell: (r) => (
         <div className="min-w-0">
           <p className="truncate font-medium">{r.name}</p>
-          <p className="text-xs text-muted-foreground">{r.code}</p>
+          <p className="text-xs text-muted-foreground">
+            {r.code} · {r.product === "matka" ? "Matka" : "Games"}
+          </p>
         </div>
       ),
     },
@@ -142,7 +144,7 @@ export default function OverviewPage() {
         <DataTable columns={clientColumns} rows={data?.clients ?? []} loading={isFetching && !data} rowKey={(r) => r.id} onRowClick={(r) => navigate(`/clients/${r.id}`)} empty="No clients yet" />
       </Panel>
 
-      <Panel title="Games across all clients" bodyClassName="p-0 pb-2">
+      <Panel title="Games and matka markets across all clients" bodyClassName="p-0 pb-2">
         <DataTable columns={gameColumns} rows={data?.games ?? []} loading={isFetching && !data} rowKey={(g) => g.game} empty="No play in this range" />
       </Panel>
     </div>

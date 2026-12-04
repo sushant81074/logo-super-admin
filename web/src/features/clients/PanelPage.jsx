@@ -2,7 +2,7 @@ import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 
 import { useCan, useClient } from "@/api/hooks";
-import { LevelBadge } from "@/lib/levels";
+import { LevelBadge, panelAdminPath } from "@/lib/levels";
 import { Button } from "@/ui/button";
 
 // The client's own admin panel (built in control mode), run from here: every
@@ -11,7 +11,8 @@ export default function PanelPage() {
   const { id } = useParams();
   const { data: client } = useClient(id);
   const can = useCan();
-  const src = `/panel-admin/?client=${encodeURIComponent(id)}#/`;
+  if (!client) return null;
+  const src = `${panelAdminPath(client.product)}?client=${encodeURIComponent(id)}#/`;
   return (
     <div className="flex h-[calc(100vh-var(--shell-topbar-height))] flex-col">
       <div className="flex flex-wrap items-center gap-3 border-b bg-card/60 px-4 py-2">

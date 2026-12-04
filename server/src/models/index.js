@@ -16,6 +16,13 @@ const User = mongoose.model(
       role: { type: String, enum: ROLES, default: "viewer" },
       disabled: { type: Boolean, default: false },
       last_login_at: { type: Date, default: null },
+      // Two-step sign-in (TOTP, see totp.js). Secrets are encrypted with MASTER_KEY;
+      // recovery codes are stored as hashes and each works once.
+      totp_enc: { type: String, default: null },
+      totp_pending_enc: { type: String, default: null },
+      totp_last_step: { type: Number, default: -1 },
+      totp_enabled_at: { type: Date, default: null },
+      recovery_hashes: { type: [String], default: [] },
     },
     { timestamps: true },
   ),
@@ -30,6 +37,23 @@ const Session = mongoose.model(
       user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
       ip: String,
       user_agent: String,
+      // Signed in with a password only, by someone whose role must use two-step
+      // sign-in but has not set it up: this session may only set it up.
+      setup_only: { type: Boolean, default: false },
+      expires_at: { type: Date, required: true, index: { expires: 0 } },
+    },
+    { timestamps: true },
+  ),
+);
+
+// Between the password and the code: a short-lived ticket (only its hash is stored).
+const PendingLogin = mongoose.model(
+  "PendingLogin",
+  new Schema(
+    {
+      hash: { type: String, required: true, unique: true },
+      user: { type: Schema.Types.ObjectId, ref: "User", required: true },
+      attempts: { type: Number, default: 0 },
       expires_at: { type: Date, required: true, index: { expires: 0 } },
     },
     { timestamps: true },
@@ -48,6 +72,10 @@ const Client = mongoose.model(
       // white_label: we host and run it and take a share; sold: the client
       // bought the panel (we may still host / maintain it for a fee).
       model: { type: String, enum: ["white_label", "sold"], default: "white_label" },
+      // Which product the client runs: the games panel (updated-backend) or the matka
+      // panel (delhi-matka). Both speak the same platform contract; the admin panel
+      // opened from here and the game switches differ.
+      product: { type: String, enum: ["games", "matka"], default: "games" },
       // Where this server reaches the panel's API (an origin, no path).
       api_url: { type: String, required: true },
       domains: { player: { type: String, default: "" }, admin: { type: String, default: "" } },
@@ -72,6 +100,21 @@ const Client = mongoose.model(
       notes: { type: String, default: "" },
       tags: { type: [String], default: [] },
       archived: { type: Boolean, default: false },
+      // Its client id ("tenant") on the central sportsbook, when it has sports.
+      sports_tenant: { type: String, default: null },
+      // The provider's copy of the panel's players (players.js): where the last read got to.
+      player_sync: {
+        since: { type: Date, default: null },
+        after: { type: String, default: null },
+        // false while a read stopped part way (resumed exactly from since/after).
+        caught_up: { type: Boolean, default: true },
+        at: { type: Date, default: null },
+        ok_at: { type: Date, default: null },
+        error: { type: String, default: "" },
+        // The blocklist version (hash) the panel last accepted.
+        blocklist_hash: { type: String, default: "" },
+        blocklist_error: { type: String, default: "" },
+      },
       // Set while the panel is locked for an unpaid invoice (lifted when it is paid).
       billing_lock: { type: new Schema({ level: String, invoice: Schema.Types.ObjectId, at: Date }, { _id: false }), default: null },
       // The latest we heard from the panel.
@@ -84,6 +127,10 @@ const Client = mongoose.model(
         latency_ms: { type: Number, default: null },
         error: { type: String, default: "" },
         checked_at: { type: Date, default: null },
+        // Unreachable since (cleared when it answers), its database, and its recent traffic.
+        down_since: { type: Date, default: null },
+        db: { type: Boolean, default: null },
+        traffic_15m: { type: Schema.Types.Mixed, default: null },
       },
     },
     { timestamps: true },
@@ -153,4 +200,82 @@ const auditSchema = new Schema(
 auditSchema.index({ createdAt: -1 });
 const Audit = mongoose.model("Audit", auditSchema);
 
-module.exports = { User, Session, Client, Invoice, Payment, Counter, Audit, nextSeq, ROLES };
+// ---- Alerts: something about a client's panel that someone should look at ----
+// One open alert per (client, kind); it closes by itself when the condition clears.
+
+const alertSchema = new Schema(
+  {
+    client: { type: Schema.Types.ObjectId, ref: "Client", default: null, index: true },
+    kind: { type: String, required: true },
+    severity: { type: String, enum: ["warning", "critical"], default: "warning" },
+    title: { type: String, required: true },
+    detail: { type: String, default: "" },
+    data: { type: Schema.Types.Mixed, default: {} },
+    open: { type: Boolean, default: true, index: true },
+    opened_at: { type: Date, default: Date.now },
+    last_seen_at: { type: Date, default: Date.now },
+    resolved_at: { type: Date, default: null },
+    notified_at: { type: Date, default: null },
+    acked_by: { type: String, default: "" },
+    acked_at: { type: Date, default: null },
+  },
+  { timestamps: true },
+);
+alertSchema.index({ client: 1, kind: 1 }, { unique: true, partialFilterExpression: { open: true } });
+alertSchema.index({ opened_at: -1 });
+const Alert = mongoose.model("Alert", alertSchema);
+
+// ---- Players: the provider's own copy of every client's players (players.js) ----
+// Kept whatever happens to the panel: locked, suspended, archived or gone.
+
+const playerSchema = new Schema(
+  {
+    client: { type: Schema.Types.ObjectId, ref: "Client", required: true },
+    product: { type: String, default: "games" },
+    // The player's id on its panel.
+    panel_id: { type: String, required: true },
+    name: { type: String, default: null },
+    mobile: { type: String, default: null },
+    dial_code: { type: String, default: null },
+    email: { type: String, default: null },
+    username: { type: String, default: null },
+    referral_code: { type: String, default: null },
+    referred_by: { type: String, default: null },
+    balance: { type: Number, default: 0 },
+    bonus_balance: { type: Number, default: 0 },
+    status: { type: String, default: "active" },
+    ban: { type: Schema.Types.Mixed, default: null },
+    verified: { type: Boolean, default: false },
+    kyc: { type: Schema.Types.Mixed, default: null },
+    extra: { type: Schema.Types.Mixed, default: null },
+    // Times on the panel.
+    joined_at: { type: Date, default: null },
+    changed_at: { type: Date, default: null },
+    last_login_at: { type: Date, default: null },
+    // When we last copied it.
+    synced_at: { type: Date, default: null },
+  },
+  { timestamps: true },
+);
+playerSchema.index({ client: 1, panel_id: 1 }, { unique: true });
+playerSchema.index({ mobile: 1 });
+playerSchema.index({ email: 1 });
+playerSchema.index({ client: 1, status: 1, joined_at: -1 });
+playerSchema.index({ joined_at: -1 });
+const Player = mongoose.model("Player", playerSchema);
+
+// Phones and emails no client's panel may serve (pushed to every panel as its blocklist).
+const GlobalBan = mongoose.model(
+  "GlobalBan",
+  new Schema(
+    {
+      kind: { type: String, enum: ["mobile", "email"], required: true },
+      value: { type: String, required: true },
+      reason: { type: String, default: "" },
+      by: { type: String, default: "" },
+    },
+    { timestamps: true },
+  ).index({ kind: 1, value: 1 }, { unique: true }),
+);
+
+module.exports = { User, Session, PendingLogin, Client, Invoice, Payment, Counter, Audit, Alert, Player, GlobalBan, nextSeq, ROLES };

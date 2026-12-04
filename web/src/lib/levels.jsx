@@ -17,3 +17,9 @@ export function LevelBadge({ level, reachable }) {
 export const MODEL_LABEL = { white_label: "White label", sold: "Sold" };
 
 export const ModelBadge = ({ model }) => <Badge variant={model === "white_label" ? "secondary" : "outline"}>{MODEL_LABEL[model] ?? model}</Badge>;
+
+export const PRODUCT_LABEL = { games: "Games", matka: "Matka" };
+export const ProductBadge = ({ product = "games" }) => <Badge variant="outline">{PRODUCT_LABEL[product] ?? product}</Badge>;
+
+/** Where a client's own admin panel is served here (built in control mode). */
+export const panelAdminPath = (product = "games") => (product === "matka" ? "/panel-admin-matka/" : "/panel-admin/");

@@ -25,9 +25,12 @@ const can = (user, permission) => permissionsOf(user?.role).includes(permission)
 
 const cookieOptions = () => ({ httpOnly: true, sameSite: "strict", secure: config.isProduction, path: "/" });
 
-const startSession = async (req, res, user) => {
+/** True when this person's role must use two-step sign-in. */
+const needsTwoFactor = (user) => config.twoFactorRoles.includes(user?.role);
+
+const startSession = async (req, res, user, { setupOnly = false } = {}) => {
   const token = randomToken();
-  await Session.create({ hash: sha256(token), user: user._id, ip: req.ip, user_agent: req.headers["user-agent"], expires_at: new Date(Date.now() + config.sessionHours * 3600 * 1000) });
+  await Session.create({ hash: sha256(token), user: user._id, ip: req.ip, user_agent: req.headers["user-agent"], setup_only: setupOnly, expires_at: new Date(Date.now() + config.sessionHours * 3600 * 1000) });
   res.cookie(COOKIE, token, { ...cookieOptions(), maxAge: config.sessionHours * 3600 * 1000 });
 };
 
@@ -37,7 +40,10 @@ const endSession = async (req, res) => {
   res.clearCookie(COOKIE, cookieOptions());
 };
 
-const refuse = (res, status, message) => res.status(status).json({ status: false, message });
+const refuse = (res, status, message, code) => res.status(status).json({ status: false, message, ...(code ? { code } : {}) });
+
+// What a session that must first set up two-step sign-in may reach.
+const SETUP_PATHS = new Set(["/auth/me", "/auth/logout", "/auth/2fa/setup", "/auth/2fa/enable"]);
 
 /** Requires a signed-in, enabled user; sets req.user. Sign-ins slide (renewed at most every 10 minutes). */
 const requireUser = async (req, res, next) => {
@@ -48,11 +54,17 @@ const requireUser = async (req, res, next) => {
   const user = await User.findById(session.user).lean();
   if (!user || user.disabled) return refuse(res, 401, "Your account is not active.");
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && req.headers["x-sa"] !== "1") return refuse(res, 403, "Missing request header.");
+  // A role that needs two-step sign-in, without it set up: only the setup is open.
+  // Decided by the account, not the session, so sessions from before it was required are covered.
+  const setupOnly = needsTwoFactor(user) && !user.totp_enc;
+  if (setupOnly && !SETUP_PATHS.has(req.path)) return refuse(res, 403, "Set up two-step sign-in first.", "TWO_FACTOR_SETUP_REQUIRED");
   if (Date.now() - session.updatedAt.getTime() > 10 * 60 * 1000) {
     session.expires_at = new Date(Date.now() + config.sessionHours * 3600 * 1000);
     await session.save();
   }
   req.user = { id: String(user._id), name: user.name, email: user.email, role: user.role };
+  req.session = session;
+  req.twoFactor = { enabled: Boolean(user.totp_enc), required: needsTwoFactor(user), setup_required: setupOnly };
   next();
 };
 
@@ -70,4 +82,4 @@ const audit = (req, action, { client = null, detail = {} } = {}) =>
 const hashPassword = (password) => bcrypt.hash(password, 10);
 const checkPassword = (password, hash) => bcrypt.compare(String(password), hash);
 
-module.exports = { COOKIE, PERMISSIONS, permissionsOf, can, startSession, endSession, requireUser, allow, audit, hashPassword, checkPassword };
+module.exports = { COOKIE, PERMISSIONS, permissionsOf, can, needsTwoFactor, startSession, endSession, requireUser, allow, audit, hashPassword, checkPassword };

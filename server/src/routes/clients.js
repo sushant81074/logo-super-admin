@@ -12,7 +12,7 @@ const bad = (res, message, status = 400) => res.status(status).json({ status: fa
 // Fields people may set on a client (code and key are handled separately).
 const editable = (body) => {
   const out = {};
-  for (const key of ["name", "model", "notes"]) if (body[key] !== undefined) out[key] = body[key];
+  for (const key of ["name", "model", "product", "notes"]) if (body[key] !== undefined) out[key] = body[key];
   if (Array.isArray(body.tags)) out.tags = body.tags.map(String).map((t) => t.trim()).filter(Boolean).slice(0, 20);
   for (const group of ["domains", "contact", "plan"]) {
     if (body[group] && typeof body[group] === "object") for (const [k, v] of Object.entries(body[group])) out[`${group}.${k}`] = v;
@@ -118,7 +118,7 @@ router.put("/clients/:id/state", allow("state.change"), load, async (req, res) =
   res.json({ status: true, message: `${req.client.name} is now ${level.replace("_", " ")}.`, data: r.state });
 });
 
-const pass = (res, r) => (r.ok ? res.json(r.data) : res.status(r.status && r.status < 500 ? r.status : 502).json({ status: false, message: r.error }));
+const pass = (res, r) => (r.ok ? res.json(r.data) : res.status(panel.relayStatus(r.status)).json({ status: false, message: r.error }));
 
 router.get("/clients/:id/info", allow("clients.read"), load, async (req, res) => pass(res, await panel.call(req.client, { path: "/api/v1/platform/info", actor: req.user.email })));
 
@@ -139,6 +139,15 @@ router.patch("/clients/:id/admins/:adminId", allow("panel.operate"), load, async
   if (!/^[a-f0-9]{24}$/.test(req.params.adminId)) return bad(res, "Unknown admin.", 404);
   const r = await panel.call(req.client, { method: "PATCH", path: `/api/v1/platform/admins/${req.params.adminId}`, body: req.body ?? {}, actor: req.user.email });
   audit(req, "client.admin_update", { client: req.client._id, detail: { admin: req.params.adminId, fields: Object.keys(req.body ?? {}), ok: r.ok } });
+  pass(res, r);
+});
+
+// The client's brand (name, theme, accent colour, logo, support contacts), kept on its panel.
+router.get("/clients/:id/brand", allow("panel.read"), load, async (req, res) => pass(res, await panel.call(req.client, { path: "/api/v1/platform/brand", actor: req.user.email })));
+
+router.put("/clients/:id/brand", allow("panel.operate"), load, async (req, res) => {
+  const r = await panel.call(req.client, { method: "PUT", path: "/api/v1/platform/brand", body: req.body ?? {}, actor: req.user.email });
+  audit(req, "client.brand", { client: req.client._id, detail: { fields: Object.keys(req.body ?? {}), ok: r.ok } });
   pass(res, r);
 });
 

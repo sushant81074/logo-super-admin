@@ -41,7 +41,8 @@ const call = async (client, { method = "GET", path, body, raw, actor = "system",
     });
     const type = res.headers.get("content-type") ?? "";
     const data = type.includes("json") ? await res.json().catch(() => null) : await res.text();
-    const ok = res.ok && !(data && typeof data === "object" && data.status === false);
+    // Games panels answer { status: false, message }; matka panels { success: false, error: { message } }.
+    const ok = res.ok && !(data && typeof data === "object" && (data.status === false || data.success === false));
     return { ok, status: res.status, data, error: ok ? null : messageOf(data, res.status), ms: Date.now() - started };
   } catch (error) {
     const reason = error.name === "TimeoutError" ? "The panel didn't answer in time." : `Can't reach the panel (${error.cause?.code ?? error.message}).`;
@@ -49,11 +50,18 @@ const call = async (client, { method = "GET", path, body, raw, actor = "system",
   }
 };
 
-const messageOf = (data, status) => (data && typeof data === "object" && (data.message || data.error)) || `The panel answered ${status}.`;
+const messageOf = (data, status) => {
+  if (data && typeof data === "object") {
+    const text = data.message ?? data.error?.message ?? (typeof data.error === "string" ? data.error : null);
+    if (text) return text;
+  }
+  return `The panel answered ${status}.`;
+};
 
 /** Asks a panel how it is and keeps the answer on the client. */
 const check = async (client, actor = "health check") => {
   const r = await call(client, { path: "/api/v1/platform/info", actor, timeoutMs: 8000 });
+  const before = client.status?.toObject?.() ?? client.status ?? {};
   const status = r.ok
     ? {
         reachable: true,
@@ -64,8 +72,11 @@ const check = async (client, actor = "health check") => {
         latency_ms: r.ms,
         error: "",
         checked_at: new Date(),
+        db: r.data.data.db !== false,
+        traffic_15m: r.data.data.traffic_15m ?? null,
+        down_since: null,
       }
-    : { ...(client.status?.toObject?.() ?? client.status ?? {}), reachable: false, latency_ms: null, error: r.error, checked_at: new Date() };
+    : { ...before, reachable: false, latency_ms: null, error: r.error, checked_at: new Date(), down_since: before.reachable === false && before.down_since ? before.down_since : new Date() };
   await Client.updateOne({ _id: client._id }, { $set: { status } });
   return { ...r, status, info: r.ok ? r.data.data : null };
 };
@@ -84,4 +95,11 @@ const forEachClient = async (clients, task, limit = 8) => {
   return results;
 };
 
-module.exports = { call, check, forEachClient };
+/**
+ * The status to answer with when a panel refused a call: its own 4xx, except
+ * 401 (the panel refused our signature; passed on, it would sign the operator
+ * out of the control panel), and 502 for anything else.
+ */
+const relayStatus = (status) => (status >= 400 && status < 500 && status !== 401 ? status : 502);
+
+module.exports = { call, check, forEachClient, relayStatus };

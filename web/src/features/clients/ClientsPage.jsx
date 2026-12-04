@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/api/client";
 import { useCan, useClients } from "@/api/hooks";
-import { LevelBadge, ModelBadge } from "@/lib/levels";
+import { LevelBadge, ModelBadge, ProductBadge } from "@/lib/levels";
 import { notifyError, notifySuccess } from "@/lib/notify";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { formatINR } from "@/lib/utils";
@@ -72,6 +72,7 @@ export default function ClientsPage() {
         </div>
       ),
     },
+    { key: "product", header: "Product", cell: (c) => <ProductBadge product={c.product} /> },
     { key: "model", header: "Model", cell: (c) => <ModelBadge model={c.model} /> },
     {
       key: "status",

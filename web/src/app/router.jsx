@@ -14,6 +14,13 @@ const GamesPage = lazy(() => import("@/features/games/GamesPage"));
 const BillingPage = lazy(() => import("@/features/billing/BillingPage"));
 const TeamPage = lazy(() => import("@/features/team/TeamPage"));
 const AuditPage = lazy(() => import("@/features/audit/AuditPage"));
+const AlertsPage = lazy(() => import("@/features/alerts/AlertsPage"));
+const SportsPage = lazy(() => import("@/features/sports/SportsPage"));
+const PlayersPage = lazy(() => import("@/features/players/PlayersPage"));
+const MatkaPage = lazy(() => import("@/features/matka/MatkaPage"));
+const VirtualCricketPage = lazy(() => import("@/features/virtual/VirtualCricketPage"));
+const SecurityPage = lazy(() => import("@/features/auth/TwoFactor"));
+const TwoFactorRequired = lazy(() => import("@/features/auth/TwoFactor").then((m) => ({ default: m.TwoFactorRequired })));
 
 const Loading = () => (
   <div className="flex min-h-[50vh] items-center justify-center">
@@ -24,7 +31,10 @@ const Loading = () => (
 function SignedIn() {
   const { data, isLoading } = useMe();
   if (isLoading) return <Loading />;
-  return data ? <Outlet /> : <Navigate to="/login" replace />;
+  if (!data) return <Navigate to="/login" replace />;
+  // A role that needs two-step sign-in sets it up before anything else.
+  if (data.two_factor?.setup_required) return <TwoFactorRequired />;
+  return <Outlet />;
 }
 
 function SignedOut() {
@@ -51,6 +61,12 @@ export function AppRouter() {
               <Route path="/billing" element={<BillingPage />} />
               <Route path="/team" element={<TeamPage />} />
               <Route path="/audit" element={<AuditPage />} />
+              <Route path="/alerts" element={<AlertsPage />} />
+              <Route path="/sports" element={<SportsPage />} />
+              <Route path="/players" element={<PlayersPage />} />
+              <Route path="/matka" element={<MatkaPage />} />
+              <Route path="/virtual-cricket" element={<VirtualCricketPage />} />
+              <Route path="/security" element={<SecurityPage />} />
             </Route>
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

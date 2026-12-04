@@ -20,7 +20,10 @@ const router = express.Router();
 router.all("/clients/:id/panel/*", load, async (req, res) => {
   const rest = `/${req.params[0]}`;
   const query = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
-  if (!rest.startsWith("/api/v1/")) {
+  // Uploaded files and the brand's images (the panels serve them under their API) are
+  // fetched like any asset.
+  const asset = !rest.startsWith("/api/v1/") || /^\/api\/v1\/(uploads|brand|common\/brand)\//.test(rest);
+  if (asset) {
     if (req.method !== "GET" || !can(req.user, "panel.read")) return res.status(403).json({ status: false, message: "Not allowed." });
     try {
       const upstream = await fetch(`${req.client.api_url}${rest}${query}`, { signal: AbortSignal.timeout(15000) });
@@ -29,6 +32,10 @@ router.all("/clients/:id/panel/*", load, async (req, res) => {
         const value = upstream.headers.get(header);
         if (value) res.setHeader(header, value);
       }
+      // A client's file is served from this panel's own address: whatever it is (an SVG
+      // with a script in it, say), it must not run here.
+      res.setHeader("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox");
+      res.setHeader("X-Content-Type-Options", "nosniff");
       return res.send(Buffer.from(await upstream.arrayBuffer()));
     } catch {
       return res.status(502).end();

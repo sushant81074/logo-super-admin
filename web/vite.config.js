@@ -9,6 +9,6 @@ const api = process.env.CONTROL_API ?? "http://localhost:5070";
 export default defineConfig({
   plugins: [react()],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
-  server: { proxy: { "/api": api, "/panel-admin": api } },
+  server: { proxy: { "/api": api, "/panel-admin": api, "/panel-admin-matka": api } },
   build: { chunkSizeWarningLimit: 1600 },
 });

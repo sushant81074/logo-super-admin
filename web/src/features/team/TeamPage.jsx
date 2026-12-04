@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 
 import { api } from "@/api/client";
 import { useAction, useMe, useUsers } from "@/api/hooks";
+import { useConfirm } from "@/app/confirm";
 import { formatDateTime } from "@/lib/format";
 import { DataTable } from "@/shared/data-table";
 import { Field, PageHeader, Panel } from "@/shared/page";
@@ -27,6 +28,8 @@ export default function TeamPage() {
   const [form, setForm] = useState({});
   const save = useAction(() => (editing === "new" ? api.post("users", form) : api.patch(`users/${editing.id}`, { name: form.name, role: form.role, ...(form.password ? { password: form.password } : {}) })), { invalidate: ["users"], success: "Saved." });
   const toggle = useAction((u) => api.patch(`users/${u.id}`, { disabled: !u.disabled }), { invalidate: ["users"], success: "Saved." });
+  const resetTwoFactor = useAction((u) => api.patch(`users/${u.id}`, { reset_two_factor: true }), { invalidate: ["users"], success: "Two-step sign-in reset. They set it up again at their next sign-in." });
+  const confirm = useConfirm();
   const open = (user) => {
     setEditing(user);
     setForm(user === "new" ? { name: "", email: "", role: "support", password: "" } : { name: user.name, role: user.role, password: "" });
@@ -61,6 +64,12 @@ export default function TeamPage() {
             { key: "email", header: "Email" },
             { key: "role", header: "Role", cell: (u) => <Badge variant="secondary">{u.role}</Badge> },
             { key: "state", header: "State", cell: (u) => <Badge variant={u.disabled ? "destructive" : "success"}>{u.disabled ? "Disabled" : "Active"}</Badge> },
+            {
+              key: "2fa",
+              header: "Two-step",
+              cell: (u) =>
+                u.two_factor?.enabled ? <Badge variant="success">On</Badge> : <Badge variant={u.two_factor?.required ? "destructive" : "outline"}>{u.two_factor?.required ? "Not set up" : "Off"}</Badge>,
+            },
             { key: "last", header: "Last sign-in", cell: (u) => formatDateTime(u.last_login_at) },
             {
               key: "actions",
@@ -71,6 +80,17 @@ export default function TeamPage() {
                   <Button size="sm" variant="outline" onClick={() => open(u)}>
                     Edit
                   </Button>
+                  {u.id !== me?.user?.id && u.two_factor?.enabled && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={async () =>
+                        (await confirm({ title: `Reset ${u.name}’s two-step sign-in?`, description: "For a lost phone. They are signed out and set it up again at their next sign-in.", confirmLabel: "Reset" })) && resetTwoFactor.mutate(u)
+                      }
+                    >
+                      Reset 2FA
+                    </Button>
+                  )}
                   {u.id !== me?.user?.id && (
                     <Button size="sm" variant="ghost" onClick={() => toggle.mutate(u)}>
                       {u.disabled ? "Enable" : "Disable"}

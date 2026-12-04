@@ -50,7 +50,7 @@ router.get("/reports/overview", allow("reports.read"), async (req, res) => {
     const r = results[i];
     if (!r?.ok) {
       errors.push({ id: String(client._id), code: client.code, name: client.name, error: r?.error ?? "No answer." });
-      rows.push({ id: String(client._id), code: client.code, name: client.name, model: client.model, level: client.status?.level ?? "unknown", ok: false, error: r?.error });
+      rows.push({ id: String(client._id), code: client.code, name: client.name, model: client.model, product: client.product ?? "games", level: client.status?.level ?? "unknown", ok: false, error: r?.error });
       return;
     }
     const rep = r.data.data;
@@ -79,7 +79,7 @@ router.get("/reports/overview", allow("reports.read"), async (req, res) => {
       id: String(client._id),
       code: client.code,
       name: client.name,
-      model: client.model,
+      model: client.model, product: client.product ?? "games",
       level: client.status?.level ?? "unknown",
       ok: true,
       totals: rep.totals,

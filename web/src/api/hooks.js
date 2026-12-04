@@ -26,6 +26,7 @@ export const useClient = (id) => useQuery({ queryKey: ["client", id], queryFn: (
 export const useOverview = (from, to) => useQuery({ queryKey: ["overview", from, to], queryFn: () => api.get("reports/overview", { from, to }).then((r) => r.data), staleTime: 60_000 });
 export const useClientReport = (id, from, to) => useQuery({ queryKey: ["client-report", id, from, to], queryFn: () => api.get(`clients/${id}/report`, { from, to }).then((r) => r.data), enabled: Boolean(id) });
 export const useClientInfo = (id) => useQuery({ queryKey: ["client-info", id], queryFn: () => api.get(`clients/${id}/info`).then((r) => r.data), enabled: Boolean(id), retry: false });
+export const useClientBrand = (id) => useQuery({ queryKey: ["client-brand", id], queryFn: () => api.get(`clients/${id}/brand`).then((r) => r.data), enabled: Boolean(id), retry: false });
 export const useClientAdmins = (id) => useQuery({ queryKey: ["client-admins", id], queryFn: () => api.get(`clients/${id}/admins`).then((r) => r.data), enabled: Boolean(id), retry: false });
 export const useClientLogs = (id) => useQuery({ queryKey: ["client-logs", id], queryFn: () => api.get(`clients/${id}/logs`).then((r) => r.data), enabled: Boolean(id) });
 export const useBillingSummary = () => useQuery({ queryKey: ["billing-summary"], queryFn: () => api.get("billing/summary").then((r) => r.data) });
@@ -34,6 +35,8 @@ export const usePayments = (query = {}) => useQuery({ queryKey: ["payments", que
 export const useEnforcePreview = () => useQuery({ queryKey: ["enforce-preview"], queryFn: () => api.get("billing/enforce").then((r) => r.data) });
 export const useGameMatrix = () => useQuery({ queryKey: ["game-matrix"], queryFn: () => api.get("bulk/game-switches").then((r) => r.data), staleTime: 30_000 });
 export const useUsers = () => useQuery({ queryKey: ["users"], queryFn: () => api.get("users") });
+// Alerts: refreshed every minute (the nav shows how many are open).
+export const useAlerts = () => useQuery({ queryKey: ["alerts"], queryFn: () => api.get("alerts").then((r) => r.data), refetchInterval: 60_000 });
 export const useAudit = (query = {}) => useQuery({ queryKey: ["audit", query], queryFn: () => api.get("audit", query).then((r) => r.data) });
 
 // ---- Changes ----
