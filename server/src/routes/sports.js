@@ -139,7 +139,7 @@ router.get("/sports/vcricket/books", allow("panel.read"), async (req, res) => {
 router.post("/sports/session", allow("panel.operate"), async (req, res) => {
   const r = await provider(req, "POST", "/session", {});
   if (r.ok) audit(req, "sports.session", {});
-  pass(res, r, (d) => ({ ...d, url: sb.publicUrl }));
+  pass(res, r, (d) => ({ ...d, url: sb.publicUrl, ...(sb.publicPath && { path: sb.publicPath }) }));
 });
 
 module.exports = router;

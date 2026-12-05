@@ -7,6 +7,7 @@ import { Field, Panel } from "@/shared/page";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
+import { at } from "@/lib/base";
 
 // Theme presets each product's sites know (the panel refuses any other).
 const THEMES = {
@@ -103,7 +104,7 @@ export function BrandTab({ client }) {
     }
   }, [brand]);
 
-  const absolute = (url) => (url ? `/api/clients/${client.id}/panel${url}` : null);
+  const absolute = (url) => (url ? at(`api/clients/${client.id}/panel${url}`) : null);
   const original = useMemo(() => fromBrand(brand), [brand]);
 
   // Only what changed goes to the panel.

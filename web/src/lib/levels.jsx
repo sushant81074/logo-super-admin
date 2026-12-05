@@ -1,4 +1,5 @@
 import { Badge } from "@/ui/badge";
+import { at } from "@/lib/base";
 
 // A panel's state, as the provider's switch sets it.
 export const LEVELS = {
@@ -22,4 +23,4 @@ export const PRODUCT_LABEL = { games: "Games", matka: "Matka" };
 export const ProductBadge = ({ product = "games" }) => <Badge variant="outline">{PRODUCT_LABEL[product] ?? product}</Badge>;
 
 /** Where a client's own admin panel is served here (built in control mode). */
-export const panelAdminPath = (product = "games") => (product === "matka" ? "/panel-admin-matka/" : "/panel-admin/");
+export const panelAdminPath = (product = "games") => at(product === "matka" ? "panel-admin-matka/" : "panel-admin/");

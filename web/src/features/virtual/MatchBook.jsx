@@ -209,7 +209,7 @@ export function WinnerCosts({ m, detail, book }) {
   const now = valueOn(book, detail?.markets);
   return (
     <div className="rounded-md border bg-muted/30 p-3 text-xs">
-      <p className="mb-1.5 font-medium">The book (every client's open bets)</p>
+      <p className="mb-1.5 font-medium">The book (every client&apos;s open bets)</p>
       {bm && bm.open_bets > 0 ? (
         <div className="flex flex-wrap gap-3">
           {["home", "away"].map((side) => {

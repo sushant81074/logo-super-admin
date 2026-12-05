@@ -2,6 +2,8 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 
+import { BASE } from "@/lib/base";
+
 import { useMe } from "@/api/hooks";
 import { Shell } from "@/app/Shell";
 
@@ -45,7 +47,7 @@ function SignedOut() {
 
 export function AppRouter() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={BASE.replace(/\/+$/, "") || undefined}>
       <Suspense fallback={<Loading />}>
         <Routes>
           <Route element={<SignedOut />}>

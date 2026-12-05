@@ -1,3 +1,4 @@
+import { at } from "@/lib/base";
 import { queryClient } from "@/lib/query-client";
 
 // The control panel's API (same origin; the sign-in is an httpOnly cookie).
@@ -14,7 +15,7 @@ const request = async (method, url, { body, query } = {}) => {
   const qs = query ? `?${new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== ""))}` : "";
   let res;
   try {
-    res = await fetch(`/api/${url}${qs}`, {
+    res = await fetch(at(`api/${url}${qs}`), {
       method,
       credentials: "same-origin",
       headers: { "content-type": "application/json", "x-sa": "1" },

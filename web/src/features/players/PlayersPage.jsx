@@ -17,6 +17,7 @@ import { Input } from "@/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
+import { at } from "@/lib/base";
 
 const STATUS = {
   active: ["Active", "success"],
@@ -266,7 +267,7 @@ function AllPlayers({ onOpen }) {
     setFilter((f) => ({ ...f, ...changes }));
     setPage(1);
   };
-  const exportUrl = `/api/players/export.csv?${new URLSearchParams(Object.fromEntries(Object.entries(filter).filter(([, v]) => v)))}`;
+  const exportUrl = at(`api/players/export.csv?${new URLSearchParams(Object.fromEntries(Object.entries(filter).filter(([, v]) => v)))}`);
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">

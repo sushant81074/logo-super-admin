@@ -34,6 +34,8 @@ module.exports = {
   sportsbook: {
     url: (process.env.SPORTSBOOK_URL || "").replace(/\/+$/, ""),
     publicUrl: (process.env.SPORTSBOOK_PUBLIC_URL || process.env.SPORTSBOOK_URL || "").replace(/\/+$/, ""),
+    // The socket's path at that address when a proxy moves it (e.g. /sportsbook/socket.io behind nginx).
+    publicPath: process.env.SPORTSBOOK_PUBLIC_PATH || "",
     providerKey: process.env.SPORTSBOOK_PROVIDER_KEY || "",
   },
   // Virtual cricket (odds-collector's /api/virtual): its address and the shared key every
