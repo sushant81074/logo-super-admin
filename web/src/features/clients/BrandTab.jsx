@@ -15,7 +15,7 @@ const THEMES = {
     { value: "midnight", label: "Midnight (dark casino)" },
     { value: "saffron", label: "Saffron (light exchange)" },
     { value: "reddyanna", label: "Reddy Anna (blue exchange)" },
-    { value: "royalwin", label: "Royal Win (green exchange)" },
+    { value: "royalwin", label: "Royal Win (black & gold exchange)" },
   ],
   matka: [{ value: "default", label: "Default" }],
 };
