@@ -5,7 +5,7 @@ const config = require("./config");
 const { createApp } = require("./app");
 const { startAlerts } = require("./alerts");
 const { startPlayerSync } = require("./players");
-const { startEnforcer } = require("./billing.service");
+const { backfillPeriods, startClock, startEnforcer } = require("./billing.service");
 const { Client } = require("./models");
 const panel = require("./panel");
 
@@ -26,7 +26,9 @@ const start = async () => {
   const server = http.createServer(createApp());
   server.listen(config.port, () => console.log(`Control panel on http://localhost:${config.port}`));
 
+  await backfillPeriods().catch((e) => console.error("Billing: old invoices not updated:", e.message));
   startEnforcer();
+  startClock();
   startAlerts();
   startPlayerSync();
   // Every panel's health every 2 minutes, so the client list stays current.

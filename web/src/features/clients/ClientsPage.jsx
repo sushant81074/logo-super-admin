@@ -15,7 +15,16 @@ import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { Input } from "@/ui/input";
 
+import { DealText, StageBadge, dayLabel } from "@/features/billing/deal";
+import { cn } from "@/lib/utils";
+
 import { ClientDialog, KeyDialog, StateDialog } from "./dialogs";
+
+const PRODUCTS = [
+  ["all", "All panels"],
+  ["games", "Games"],
+  ["matka", "Matka"],
+];
 
 export default function ClientsPage() {
   const { data: clients = [], isLoading } = useClients();
@@ -24,12 +33,14 @@ export default function ClientsPage() {
   const navigate = useNavigate();
   const [selected, setSelected] = useState(new Set());
   const [search, setSearch] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(null);
+  const [product, setProduct] = useState("all");
   const [secret, setSecret] = useState(null);
   const [stateFor, setStateFor] = useState(null);
   const [checking, setChecking] = useState(false);
 
-  const shown = clients.filter((c) => `${c.name} ${c.code} ${c.domains?.player ?? ""}`.toLowerCase().includes(search.toLowerCase()));
+  const shown = clients.filter((c) => (product === "all" || (c.product ?? "games") === product) && `${c.name} ${c.code} ${c.domains?.player ?? ""} ${c.contact?.name ?? ""}`.toLowerCase().includes(search.toLowerCase()));
+  const count = (p) => (p === "all" ? clients.length : clients.filter((c) => (c.product ?? "games") === p).length);
   const chosen = clients.filter((c) => selected.has(c.id));
   const toggle = (id) =>
     setSelected((s) => {
@@ -85,7 +96,8 @@ export default function ClientsPage() {
         </div>
       ),
     },
-    { key: "plan", header: "Plan", cell: (c) => <span className="text-xs text-muted-foreground">{[c.plan?.share_percent > 0 && c.model === "white_label" ? `${c.plan.share_percent}% ${c.plan.share_basis?.toUpperCase()}` : null, c.plan?.monthly_fee > 0 ? `${formatINR(c.plan.monthly_fee)}/mo` : null].filter(Boolean).join(" + ") || "—"}</span> },
+    { key: "deal", header: "Deal (ours / theirs)", cell: (c) => <div className="text-xs"><DealText deal={c.deal} /><p className="text-muted-foreground">{c.plan?.cycle === "monthly" ? "Monthly" : "Weekly"}</p></div> },
+    { key: "contract", header: "Contract", cell: (c) => <div className="space-y-0.5 text-xs"><StageBadge stage={c.contract?.stage} /><p className="text-muted-foreground">{c.contract?.provided_on ? `Provided ${dayLabel(c.contract.provided_on)}` : "—"}</p></div> },
     { key: "players", header: "Players", className: "text-right tabular-nums", cell: (c) => (c.status?.players == null ? "—" : formatNumber(c.status.players, 0)) },
     {
       key: "due",
@@ -101,16 +113,21 @@ export default function ClientsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Clients"
-        description="Every panel you run or sold. Select clients to lock, suspend or reopen them together."
+        description="Every games and matka panel you run or sold: when it was provided, its deal and what it owes. Select clients to lock, suspend or reopen them together."
         actions={
           <>
             <Button variant="outline" onClick={checkAll} loading={checking}>
               <Activity /> Check all
             </Button>
             {can("clients.manage") && (
-              <Button onClick={() => setAdding(true)}>
-                <Plus /> Add client
-              </Button>
+              <>
+                <Button variant="outline" onClick={() => setAdding("matka")}>
+                  <Plus /> Add matka panel
+                </Button>
+                <Button onClick={() => setAdding("games")}>
+                  <Plus /> Add games panel
+                </Button>
+              </>
             )}
           </>
         }
@@ -137,11 +154,23 @@ export default function ClientsPage() {
         </div>
       )}
 
-      <Panel title={`${clients.length} client${clients.length === 1 ? "" : "s"}`} actions={<Input className="h-8 w-56" placeholder="Search name, code, domain" value={search} onChange={(e) => setSearch(e.target.value)} />} bodyClassName="p-0 pb-2">
+      <Panel
+        title={
+          <span className="flex flex-wrap rounded-lg border bg-secondary/40 p-0.5">
+            {PRODUCTS.map(([key, text]) => (
+              <button key={key} type="button" onClick={() => setProduct(key)} className={cn("rounded-md px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground", product === key && "bg-background text-foreground shadow-sm")}>
+                {text} <span className="tabular-nums opacity-70">{count(key)}</span>
+              </button>
+            ))}
+          </span>
+        }
+        actions={<Input className="h-8 w-56" placeholder="Search name, code, domain, contact" value={search} onChange={(e) => setSearch(e.target.value)} />}
+        bodyClassName="p-0 pb-2"
+      >
         <DataTable columns={columns} rows={shown} loading={isLoading} rowKey={(c) => c.id} onRowClick={(c) => navigate(`/clients/${c.id}`)} empty="No clients yet. Add the first one." />
       </Panel>
 
-      <ClientDialog open={adding} onOpenChange={setAdding} onCreated={(data) => setSecret({ env: data.env })} />
+      <ClientDialog open={Boolean(adding)} onOpenChange={(o) => !o && setAdding(null)} product={adding ?? "games"} onCreated={(data) => setSecret({ env: data.env })} />
       <KeyDialog secret={secret} onClose={() => setSecret(null)} />
       <StateDialog open={Boolean(stateFor)} onOpenChange={(open) => !open && setStateFor(null)} clients={stateFor?.clients ?? []} initial={stateFor?.level} onDone={() => setSelected(new Set())} />
     </div>

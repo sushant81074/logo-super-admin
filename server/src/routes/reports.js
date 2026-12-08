@@ -4,6 +4,7 @@ const { allow } = require("../auth");
 const svc = require("../clients.service");
 const { Audit } = require("../models");
 const panel = require("../panel");
+const deals = require("../deals");
 
 const router = express.Router();
 const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
@@ -30,11 +31,12 @@ router.get("/reports/overview", allow("reports.read"), async (req, res) => {
   const { from, to } = req.query;
   if (!DAY.test(String(from)) || !DAY.test(String(to)) || from > to) return res.status(400).json({ status: false, message: "from and to must be days (YYYY-MM-DD), from not after to." });
   const which = req.query.clients ? String(req.query.clients).split(",") : "all";
-  const key = `${from}|${to}|${which}`;
+  const key = `${from}|${to}|${which}|${deals.changes()}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS && req.query.fresh !== "1") return res.json({ status: true, data: { ...hit.data, cached_at: hit.at } });
 
   const clients = await svc.pick(which);
+  const termsMap = await deals.termsByClient(clients);
   const results = await panel.forEachClient(clients, (c) => panel.call(c, { path: `/api/v1/platform/report?from=${from}&to=${to}`, actor: req.user.email, timeoutMs: 30000 }));
 
   const totals = {};
@@ -71,9 +73,19 @@ router.get("/reports/overview", allow("reports.read"), async (req, res) => {
       row.clients += 1;
       games.set(g.game, row);
     }
-    const plan = client.plan ?? {};
-    const basis = plan.share_basis === "ngr" ? "ngr" : "ggr";
-    const ours = client.model === "white_label" && plan.share_percent > 0 ? round2((Math.max(0, rep.totals[basis]) * plan.share_percent) / 100) : 0;
+    // Our share, day by day with the deal in force that day (never below 0 for a deal's stretch).
+    const terms = termsMap.get(String(client._id));
+    const stretches = new Map();
+    for (const d of rep.daily) {
+      const t = deals.termOn(terms, d.day);
+      if (!t || !(t.our_share > 0)) continue;
+      const row = stretches.get(t.effective_from) ?? { t, sum: 0 };
+      row.sum += Number(d[t.basis]) || 0;
+      stretches.set(t.effective_from, row);
+    }
+    const ours = round2([...stretches.values()].reduce((a, { t, sum }) => a + (Math.max(0, sum) * t.our_share) / 100, 0));
+    const dealNow = deals.termOn(terms, to) ?? terms[0];
+    const basis = dealNow?.basis ?? "ggr";
     share = round2(share + ours);
     rows.push({
       id: String(client._id),
@@ -85,7 +97,7 @@ router.get("/reports/overview", allow("reports.read"), async (req, res) => {
       totals: rep.totals,
       players: rep.players,
       balances: rep.balances,
-      share: { percent: plan.share_percent ?? 0, basis, amount: ours },
+      share: { percent: dealNow?.our_share ?? 0, their_percent: round2(100 - (dealNow?.our_share ?? 0)), basis, amount: ours },
     });
   });
   const data = {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { FileText, Pencil, Plus, Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { useAction, useCan, useClients } from "@/api/hooks";
@@ -14,6 +15,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
 
+import { periodLabel } from "./deal";
+
 const INVOICE_STATUS = {
   draft: { label: "Draft", variant: "outline" },
   issued: { label: "Issued", variant: "default" },
@@ -27,20 +30,24 @@ export function InvoiceStatus({ invoice }) {
   return <Badge variant={s.variant}>{s.label}</Badge>;
 }
 
-const INVALIDATE = ["invoices", "payments", "billing-summary", "clients", "client", "enforce-preview"];
+const INVALIDATE = ["invoices", "invoice", "payments", "billing-summary", "clients", "client", "enforce-preview", "statement", "earnings", "billing-runs"];
+
+/** What an invoice is for: its days, its month, or one-off. */
+export const invoiceFor = (i) => (i.period?.from ? periodLabel(i.period.from, i.period.to) : i.month ?? "One-off");
 
 /** Invoices with their actions (issue, void, record a payment). */
 export function InvoiceTable({ invoices = [], loading, showClient = true }) {
   const can = useCan();
   const confirm = useConfirm();
   const [paying, setPaying] = useState(null);
+  const [editing, setEditing] = useState(null);
   const issue = useAction((id) => api.post(`invoices/${id}/issue`), { invalidate: INVALIDATE, success: "Invoice issued." });
   const voidIt = useAction((id) => api.post(`invoices/${id}/void`), { invalidate: INVALIDATE, success: "Invoice voided." });
 
   const columns = [
     { key: "number", header: "Invoice", cell: (i) => <span className="font-mono text-xs">{i.number}</span> },
     showClient && { key: "client", header: "Client", cell: (i) => <span className="font-medium">{i.client_name}</span> },
-    { key: "month", header: "For", cell: (i) => i.month ?? "One-off" },
+    { key: "month", header: "For", cell: (i) => <div className="text-xs"><p className="whitespace-nowrap font-medium">{invoiceFor(i)}</p><p className="text-muted-foreground">{i.cycle === "weekly" ? "Weekly" : i.cycle === "monthly" || i.month ? "Monthly" : i.cycle === "period" ? "Period" : "One-off"}</p></div> },
     {
       key: "lines",
       header: "Lines",
@@ -64,6 +71,16 @@ export function InvoiceTable({ invoices = [], loading, showClient = true }) {
       className: "text-right",
       cell: (i) => (
         <div className="flex justify-end gap-1.5">
+          <Button size="sm" variant="ghost" asChild>
+            <Link to={`/billing/invoices/${i.id}`} onClick={(e) => e.stopPropagation()} title="View / print">
+              <FileText />
+            </Link>
+          </Button>
+          {i.status === "draft" && (
+            <Button size="sm" variant="ghost" onClick={() => setEditing(i)} title="Edit the draft">
+              <Pencil />
+            </Button>
+          )}
           {i.status === "draft" && (
             <Button size="sm" onClick={() => issue.mutate(i.id)} loading={issue.isPending && issue.variables === i.id}>
               Issue
@@ -88,6 +105,7 @@ export function InvoiceTable({ invoices = [], loading, showClient = true }) {
     <>
       <DataTable columns={columns} rows={invoices} loading={loading} rowKey={(i) => i.id} empty="No invoices" />
       <PaymentDialog open={Boolean(paying)} onOpenChange={(o) => !o && setPaying(null)} invoice={paying} />
+      <EditInvoiceDialog open={Boolean(editing)} onOpenChange={(o) => !o && setEditing(null)} invoice={editing} />
     </>
   );
 }
@@ -220,6 +238,69 @@ export function OneOffInvoiceDialog({ open, onOpenChange, clientId }) {
             <Button type="submit" loading={save.isPending} disabled={!client}>
               Make draft
             </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Changes a draft before it is issued: an adjustment, a credit (a negative line), a note. */
+export function EditInvoiceDialog({ open, onOpenChange, invoice }) {
+  const [lines, setLines] = useState([]);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    if (open && invoice) {
+      setLines(invoice.lines.map((l) => ({ label: l.label, amount: String(l.amount) })));
+      setNote(invoice.note ?? "");
+    }
+  }, [open, invoice]);
+  const save = useAction(() => api.patch(`invoices/${invoice.id}`, { lines: lines.map((l) => ({ label: l.label, amount: Number(l.amount) })), note }), { invalidate: INVALIDATE });
+  const total = lines.reduce((a, l) => a + (Number(l.amount) || 0), 0);
+  if (!invoice) return null;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Edit {invoice.number}</DialogTitle>
+          <DialogDescription>{invoiceFor(invoice)} · a credit or discount is a line with a minus amount. The split worked out from their panel stays on the invoice as it was.</DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await save.mutateAsync().catch(() => null)) onOpenChange(false);
+          }}
+        >
+          <div className="space-y-2">
+            {lines.map((line, i) => (
+              <div key={i} className="flex gap-2">
+                <Input value={line.label} onChange={(e) => setLines(lines.map((l, n) => (n === i ? { ...l, label: e.target.value } : l)))} required />
+                <Input className="w-36" type="number" step="0.01" value={line.amount} onChange={(e) => setLines(lines.map((l, n) => (n === i ? { ...l, amount: e.target.value } : l)))} required />
+                <Button type="button" variant="ghost" size="icon" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, n) => n !== i))} aria-label="Remove line">
+                  <Trash2 />
+                </Button>
+              </div>
+            ))}
+            <Button type="button" variant="outline" size="sm" onClick={() => setLines([...lines, { label: "", amount: "" }])}>
+              <Plus /> Line
+            </Button>
+          </div>
+          <Field label="Note">
+            <Input value={note} onChange={(e) => setNote(e.target.value)} />
+          </Field>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm">
+              Total <span className="font-semibold tabular-nums">{formatINR(total)}</span>
+            </span>
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={save.isPending} disabled={total < 0}>
+                Save draft
+              </Button>
+            </div>
           </div>
         </form>
       </DialogContent>

@@ -14,6 +14,7 @@ const ClientPage = lazy(() => import("@/features/clients/ClientPage"));
 const PanelPage = lazy(() => import("@/features/clients/PanelPage"));
 const GamesPage = lazy(() => import("@/features/games/GamesPage"));
 const BillingPage = lazy(() => import("@/features/billing/BillingPage"));
+const InvoicePage = lazy(() => import("@/features/billing/InvoicePage"));
 const TeamPage = lazy(() => import("@/features/team/TeamPage"));
 const AuditPage = lazy(() => import("@/features/audit/AuditPage"));
 const AlertsPage = lazy(() => import("@/features/alerts/AlertsPage"));
@@ -54,6 +55,8 @@ export function AppRouter() {
             <Route path="/login" element={<LoginPage />} />
           </Route>
           <Route element={<SignedIn />}>
+            {/* Outside the shell: it prints as the invoice alone. */}
+            <Route path="/billing/invoices/:id" element={<InvoicePage />} />
             <Route element={<Shell />}>
               <Route index element={<OverviewPage />} />
               <Route path="/clients" element={<ClientsPage />} />

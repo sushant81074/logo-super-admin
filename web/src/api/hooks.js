@@ -32,6 +32,13 @@ export const useClientLogs = (id) => useQuery({ queryKey: ["client-logs", id], q
 export const useBillingSummary = () => useQuery({ queryKey: ["billing-summary"], queryFn: () => api.get("billing/summary").then((r) => r.data) });
 export const useInvoices = (query = {}) => useQuery({ queryKey: ["invoices", query], queryFn: () => api.get("invoices", query).then((r) => r.data) });
 export const usePayments = (query = {}) => useQuery({ queryKey: ["payments", query], queryFn: () => api.get("payments", query).then((r) => r.data) });
+export const useBillingSettings = () => useQuery({ queryKey: ["billing-settings"], queryFn: () => api.get("billing/settings").then((r) => r.data), staleTime: 60_000 });
+export const useBillingRuns = () => useQuery({ queryKey: ["billing-runs"], queryFn: () => api.get("billing/runs").then((r) => r.data) });
+export const useEarnings = (query = {}) => useQuery({ queryKey: ["earnings", query], queryFn: () => api.get("billing/earnings", query).then((r) => r.data) });
+export const useInvoice = (id) => useQuery({ queryKey: ["invoice", id], queryFn: () => api.get(`invoices/${id}`).then((r) => r.data), enabled: Boolean(id) });
+export const useClientTerms = (id) => useQuery({ queryKey: ["client-terms", id], queryFn: () => api.get(`clients/${id}/terms`).then((r) => r.data), enabled: Boolean(id) });
+export const useClientShare = (id, from, to) => useQuery({ queryKey: ["client-share", id, from, to], queryFn: () => api.get(`clients/${id}/share`, { from, to }).then((r) => r.data), enabled: Boolean(id && from && to), retry: false });
+export const useStatement = (id) => useQuery({ queryKey: ["statement", id], queryFn: () => api.get(`clients/${id}/statement`).then((r) => r.data), enabled: Boolean(id) });
 export const useEnforcePreview = () => useQuery({ queryKey: ["enforce-preview"], queryFn: () => api.get("billing/enforce").then((r) => r.data) });
 export const useGameMatrix = () => useQuery({ queryKey: ["game-matrix"], queryFn: () => api.get("bulk/game-switches").then((r) => r.data), staleTime: 30_000 });
 export const useUsers = () => useQuery({ queryKey: ["users"], queryFn: () => api.get("users") });

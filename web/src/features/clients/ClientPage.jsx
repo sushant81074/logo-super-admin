@@ -3,7 +3,8 @@ import { Activity, ArrowLeft, ExternalLink, KeyRound, LayoutPanelLeft, Pencil, P
 import { Link, useParams } from "react-router-dom";
 
 import { api } from "@/api/client";
-import { useAction, useCan, useClient, useClientAdmins, useClientInfo, useClientLogs, useClientReport, useInvoices, usePayments } from "@/api/hooks";
+import { useAction, useCan, useClient, useClientAdmins, useClientInfo, useClientLogs, useClientReport, useClientShare, useClientTerms, useInvoices, usePayments, useStatement } from "@/api/hooks";
+import { ChangeDealDialog, DealText, StageBadge, dayLabel, mondayOf, periodLabel, today } from "@/features/billing/deal";
 import { useConfirm } from "@/app/confirm";
 import { InvoiceTable, OneOffInvoiceDialog, PaymentDialog } from "@/features/billing/parts";
 import { LEVELS, LevelBadge, ModelBadge, ProductBadge } from "@/lib/levels";
@@ -26,7 +27,9 @@ function Business({ client }) {
   const [range, picker] = useRange("30d");
   const { data: rep, isFetching, error } = useClientReport(client.id, range.from, range.to);
   const t = rep?.totals ?? {};
-  const share = client.model === "white_label" && client.plan?.share_percent > 0 ? (Math.max(0, t[client.plan.share_basis] ?? 0) * client.plan.share_percent) / 100 : 0;
+  const deal = client.deal;
+  const base = Math.max(0, t[deal?.basis ?? "ggr"] ?? 0);
+  const share = deal?.our_share > 0 ? (base * deal.our_share) / 100 : 0;
   return (
     <div className="space-y-4">
       {picker}
@@ -35,7 +38,7 @@ function Business({ client }) {
         <StatCard label="Turnover" value={formatINR(t.turnover)} />
         <StatCard label="GGR" value={formatINR(t.ggr)} tone={t.ggr < 0 ? "danger" : "default"} hint={t.turnover > 0 ? `Hold ${((t.ggr / t.turnover) * 100).toFixed(2)}%` : undefined} />
         <StatCard label="NGR" value={formatINR(t.ngr)} hint={`Bonuses ${formatINR(t.bonuses)}`} />
-        <StatCard label="Our share" value={formatINR(share)} tone="warning" hint={client.model === "white_label" ? `${client.plan?.share_percent ?? 0}% of ${client.plan?.share_basis?.toUpperCase()}` : "Sold panel: no share"} />
+        <StatCard label="Our share" value={formatINR(share)} tone="warning" hint={deal?.our_share > 0 ? `${deal.our_share}% of ${deal.basis.toUpperCase()} · theirs ${formatINR(base - share)} (${deal.their_share}%)` : "No revenue share in the deal"} />
         <StatCard label="Deposits" value={formatINR(t.deposits)} hint={`${formatNumber(t.deposit_count, 0)} deposits`} />
         <StatCard label="Withdrawals paid" value={formatINR(t.withdrawals)} hint={`Pending ${formatINR(rep?.pending?.withdrawals?.amount)} (${rep?.pending?.withdrawals?.count ?? 0})`} />
         <StatCard label="Players" value={formatNumber(rep?.players?.active, 0)} hint={`active · ${formatNumber(rep?.players?.new, 0)} new · ${formatNumber(rep?.players?.total, 0)} total`} />
@@ -243,17 +246,108 @@ function ActivityTab({ client }) {
 function Billing({ client }) {
   const { data: invoices, isLoading } = useInvoices({ client: client.id });
   const { data: payments } = usePayments({ client: client.id });
+  const { data: terms } = useClientTerms(client.id);
+  const { data: statement } = useStatement(client.id);
+  const weekFrom = mondayOf(today());
+  const { data: week, error: weekError, isFetching: weekLoading } = useClientShare(client.id, weekFrom, today());
   const can = useCan();
+  const confirm = useConfirm();
   const [oneOff, setOneOff] = useState(false);
   const [onAccount, setOnAccount] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const removeDeal = useAction((id) => api.delete(`clients/${client.id}/terms/${id}`), { invalidate: ["client-terms", "client", "clients", "billing-summary", "client-share"] });
   const p = client.plan ?? {};
+  const c = client.contract ?? {};
+  const w = client.billing_window ?? {};
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Owed now" value={formatINR(client.billing?.due)} tone={client.billing?.overdue > 0 ? "danger" : "default"} hint={client.billing?.overdue > 0 ? `${formatINR(client.billing.overdue)} overdue` : "Nothing overdue"} />
-        <StatCard label="Plan" value={client.model === "white_label" ? `${p.share_percent}% of ${p.share_basis?.toUpperCase()}` : "Sold"} hint={`${formatINR(p.monthly_fee)}/month fixed${p.minimum ? ` · minimum ${formatINR(p.minimum)}` : ""}`} />
-        <StatCard label="When overdue" value={p.overdue_action === "none" ? "No action" : LEVELS[p.overdue_action]?.label} hint={`Due in ${p.due_days} days, ${p.grace_days} days' grace`} />
+        <StatCard
+          label="Deal now (ours / theirs)"
+          value={client.deal?.our_share > 0 ? `${client.deal.our_share} / ${client.deal.their_share} ${client.deal.basis.toUpperCase()}` : "No share"}
+          hint={[client.deal?.fee ? `+ ${formatINR(client.deal.fee)}/${client.deal.per}` : null, client.deal?.minimum ? `min ${formatINR(client.deal.minimum)}/${client.deal.per}` : null, client.deal?.legacy ? "from its plan" : `since ${dayLabel(client.deal?.effective_from)}`].filter(Boolean).join(" · ")}
+        />
+        <StatCard label="Invoiced" value={p.cycle === "monthly" ? "Monthly" : "Weekly"} hint={`${p.cycle === "monthly" ? "On the 1st" : "Every Monday"} · due in ${p.due_days} days, ${p.grace_days} grace`} />
+        <StatCard label="When overdue" value={p.overdue_action === "none" ? "No action" : LEVELS[p.overdue_action]?.label} hint={statement ? `Statement balance ${formatINR(statement.balance)}` : undefined} />
       </div>
+
+      <Panel title="Contract" actions={<StageBadge stage={c.stage} />}>
+        <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-3 xl:grid-cols-6">
+          {[
+            ["Panel provided", dayLabel(c.provided_on)],
+            ["Live", dayLabel(c.live_on)],
+            ["Billed from", w.from ? dayLabel(w.from) : "Start"],
+            ["Ends", c.ends_on ? dayLabel(c.ends_on) : "Open-ended"],
+            ["Agreement", c.reference || "—"],
+            ["Account manager", c.manager || "—"],
+            ["Setup fee", c.setup_fee ? formatINR(c.setup_fee) : "—"],
+            client.model === "sold" && ["Sale price", c.sale_price ? formatINR(c.sale_price) : "—"],
+            ["Contact", [client.contact?.name, client.contact?.phone, client.contact?.email].filter(Boolean).join(" · ") || "—"],
+            ["Added here", formatDateTime(client.createdAt)],
+          ]
+            .filter(Boolean)
+            .map(([k, v]) => (
+              <div key={k} className="min-w-0">
+                <dt className="text-xs text-muted-foreground">{k}</dt>
+                <dd className="truncate font-medium">{v}</dd>
+              </div>
+            ))}
+        </dl>
+      </Panel>
+
+      <Panel title={`This week so far · ${periodLabel(weekFrom, today())}`} description="Worked out live from their panel with the deal in force each day. Nothing is saved; Monday’s invoice uses the full week.">
+        {weekError ? (
+          <p className="text-sm text-destructive">{weekError.message}</p>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            <StatCard label="Turnover" value={weekLoading && !week ? "…" : formatINR(week?.shares?.totals?.turnover)} />
+            <StatCard label={(client.deal?.basis ?? "ggr").toUpperCase()} value={weekLoading && !week ? "…" : formatINR(week?.shares?.totals?.[client.deal?.basis ?? "ggr"])} />
+            <StatCard label="Our share" tone="warning" value={weekLoading && !week ? "…" : formatINR(week?.shares?.ours)} />
+            <StatCard label="Their share" value={weekLoading && !week ? "…" : formatINR(week?.shares?.theirs)} />
+            <StatCard label="Invoice so far" tone="success" value={weekLoading && !week ? "…" : formatINR(week?.total)} hint={week?.lines?.length ? `${week.lines.length} line(s) incl. fees` : undefined} />
+          </div>
+        )}
+      </Panel>
+
+      <Panel
+        title="Deals"
+        description="Each deal counts from its first day until the next one starts. Deals already invoiced can’t be removed (void those invoices first)."
+        bodyClassName="p-0 pb-2"
+        actions={
+          can("billing.manage") && (
+            <Button size="sm" onClick={() => setChanging(true)}>
+              Change deal
+            </Button>
+          )
+        }
+      >
+        <DataTable
+          rows={[...(terms?.terms ?? [])].reverse()}
+          rowKey={(t) => t.id ?? t.effective_from}
+          empty="No deal yet"
+          columns={[
+            { key: "from", header: "From", cell: (t) => (t.legacy ? "The start" : dayLabel(t.effective_from)) },
+            { key: "split", header: "Ours / theirs", cell: (t) => <span className="tabular-nums"><span className="font-semibold text-primary">{t.our_share}%</span> / {t.their_share}% of {t.basis.toUpperCase()}</span> },
+            { key: "fee", header: "Fixed fee", className: "text-right tabular-nums", cell: (t) => (t.fee ? `${formatINR(t.fee)}/${t.per}` : "—") },
+            { key: "min", header: "Minimum", className: "text-right tabular-nums", cell: (t) => (t.minimum ? `${formatINR(t.minimum)}/${t.per}` : "—") },
+            { key: "note", header: "Note", cell: (t) => <span className="text-xs text-muted-foreground">{t.note || "—"}</span> },
+            { key: "by", header: "By", cell: (t) => <span className="text-xs">{t.by || "—"}</span> },
+            {
+              key: "x",
+              header: "",
+              className: "text-right",
+              cell: (t) =>
+                (terms?.current?.id === t.id ? <Badge variant="success">In force</Badge> : !t.legacy && !t.locked && can("billing.manage") ? (
+                  <Button size="sm" variant="ghost" onClick={async () => (await confirm({ title: "Remove this deal?", description: `The deal from ${dayLabel(t.effective_from)} goes; the one before it carries on.`, tone: "danger", confirmLabel: "Remove" })) && removeDeal.mutate(t.id)}>
+                    Remove
+                  </Button>
+                ) : null),
+            },
+          ]}
+        />
+      </Panel>
+
       <Panel
         title="Invoices"
         bodyClassName="p-0 pb-2"
@@ -272,6 +366,21 @@ function Billing({ client }) {
       >
         <InvoiceTable invoices={invoices} loading={isLoading} showClient={false} />
       </Panel>
+      <Panel title="Statement" description="Issued invoices and money received, oldest first, with the running balance." bodyClassName="p-0 pb-2">
+        <DataTable
+          rows={statement?.rows ?? []}
+          rowKey={(r) => r.kind + r.id}
+          empty="Nothing issued or received yet"
+          columns={[
+            { key: "at", header: "Date", cell: (r) => formatDateTime(r.at) },
+            { key: "ref", header: "Ref", cell: (r) => <span className="font-mono text-xs">{r.ref}</span> },
+            { key: "text", header: "", cell: (r) => <span className="text-xs text-muted-foreground">{r.text}</span> },
+            { key: "debit", header: "Billed", className: "text-right tabular-nums", cell: (r) => (r.debit ? formatINR(r.debit) : "") },
+            { key: "credit", header: "Received", className: "text-right tabular-nums text-success", cell: (r) => (r.credit ? formatINR(r.credit) : "") },
+            { key: "bal", header: "Balance", className: "text-right tabular-nums font-medium", cell: (r) => formatINR(r.balance) },
+          ]}
+        />
+      </Panel>
       <Panel title="Payments received" bodyClassName="p-0 pb-2">
         <DataTable
           rows={payments ?? []}
@@ -289,6 +398,7 @@ function Billing({ client }) {
       </Panel>
       <OneOffInvoiceDialog open={oneOff} onOpenChange={setOneOff} clientId={client.id} />
       <PaymentDialog open={onAccount} onOpenChange={setOnAccount} clientId={client.id} />
+      <ChangeDealDialog open={changing} onOpenChange={setChanging} client={client} current={terms?.current} />
     </div>
   );
 }

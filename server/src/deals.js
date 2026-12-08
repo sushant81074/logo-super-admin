@@ -172,4 +172,9 @@ const checkTerm = (body, settings, { needDate = true } = {}) => {
   return { term: out };
 };
 
-module.exports = { DAY, round2, dayIn, hourIn, addDays, weekdayOf, daysIn, monthDays, monthRange, minDay, maxDay, label, BILLING_DEFAULTS, billingSettings, saveBillingSettings, legacyTerm, termView, termsOf, termsByClient, termOn, segments, proRate, billingWindow, checkTerm };
+// Bumped whenever a deal or plan changes, so cached reports are worked out again.
+let version = 0;
+const touch = () => { version += 1; };
+const changes = () => version;
+
+module.exports = { touch, changes, DAY, round2, dayIn, hourIn, addDays, weekdayOf, daysIn, monthDays, monthRange, minDay, maxDay, label, BILLING_DEFAULTS, billingSettings, saveBillingSettings, legacyTerm, termView, termsOf, termsByClient, termOn, segments, proRate, billingWindow, checkTerm };
