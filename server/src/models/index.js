@@ -78,13 +78,31 @@ const Client = mongoose.model(
       product: { type: String, enum: ["games", "matka"], default: "games" },
       // Where this server reaches the panel's API (an origin, no path).
       api_url: { type: String, required: true },
+      // The API's path on that origin: /api/v1 normally; another path when the panel is
+      // served under one (e.g. /matka-api/v1 when several panels share one host).
+      api_base: { type: String, default: "/api/v1" },
       domains: { player: { type: String, default: "" }, admin: { type: String, default: "" } },
       // The panel's PLATFORM_KEY, encrypted with MASTER_KEY.
       key_enc: { type: String, required: true },
       key_rotated_at: { type: Date, default: null },
       contact: { name: { type: String, default: "" }, email: { type: String, default: "" }, phone: { type: String, default: "" } },
+      // The paper side: when we gave them the panel, when it went live, from when we bill.
+      contract: {
+        stage: { type: String, enum: ["onboarding", "live", "paused", "ended"], default: "onboarding" },
+        provided_on: { type: String, default: null }, // "YYYY-MM-DD": the panel handed over
+        live_on: { type: String, default: null }, // first day open to players
+        billing_from: { type: String, default: null }, // first day we bill (default: live_on, else provided_on)
+        ends_on: { type: String, default: null }, // last day billed (contract end), null = open-ended
+        reference: { type: String, default: "" }, // agreement number / link
+        manager: { type: String, default: "" }, // our person for this client
+        sale_price: { type: Number, default: 0, min: 0 }, // sold panels: the price agreed
+        setup_fee: { type: Number, default: 0, min: 0 },
+      },
       plan: {
         currency: { type: String, default: "INR" },
+        // How often they are invoiced: every Monday for the week before, or on the 1st for the month before.
+        cycle: { type: String, enum: ["weekly", "monthly"], default: "weekly" },
+        // Kept for clients made before dated deals (Term): their deal until one is added.
         // Revenue share (white label): this percent of the month's GGR or NGR (never below 0).
         share_basis: { type: String, enum: ["ggr", "ngr"], default: "ggr" },
         share_percent: { type: Number, default: 0, min: 0, max: 100 },
@@ -139,12 +157,60 @@ const Client = mongoose.model(
 
 // ---- Billing ----
 
+// A client's deal from a day on: our share of their GGR/NGR (theirs is the rest), a fixed
+// fee and a minimum. The deal on a day is the latest one that started on or before it;
+// a change of deal mid-period splits that period's invoice at the change.
+const termSchema = new Schema(
+  {
+    client: { type: Schema.Types.ObjectId, ref: "Client", required: true, index: true },
+    effective_from: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
+    our_share: { type: Number, required: true, min: 0, max: 100 },
+    basis: { type: String, enum: ["ggr", "ngr"], default: "ggr" },
+    // A fixed fee and a least charge, each per week or per month (pro rata for part periods).
+    fee: { type: Number, default: 0, min: 0 },
+    minimum: { type: Number, default: 0, min: 0 },
+    per: { type: String, enum: ["week", "month"], default: "week" },
+    note: { type: String, default: "" },
+    by: { type: String, default: "" },
+  },
+  { timestamps: true },
+);
+termSchema.index({ client: 1, effective_from: 1 }, { unique: true });
+const Term = mongoose.model("Term", termSchema);
+
+// The provider's own settings (one document per key, e.g. "billing").
+const Setting = mongoose.model("Setting", new Schema({ _id: String, value: { type: Schema.Types.Mixed, default: {} }, by: String }, { timestamps: true }));
+
+// Each billing run (the Monday one, the 1st-of-month one, or one made by hand).
+const BillingRun = mongoose.model(
+  "BillingRun",
+  new Schema(
+    {
+      kind: { type: String, enum: ["weekly", "monthly", "manual"], required: true },
+      from: String,
+      to: String,
+      auto: { type: Boolean, default: false },
+      issued: { type: Boolean, default: false },
+      created: { type: Number, default: 0 },
+      skipped: { type: [Schema.Types.Mixed], default: [] },
+      failed: { type: [Schema.Types.Mixed], default: [] },
+      by: { type: String, default: "" },
+    },
+    { timestamps: true },
+  ).index({ createdAt: -1 }),
+);
+
 const invoiceSchema = new Schema(
     {
       number: { type: String, required: true, unique: true },
       client: { type: Schema.Types.ObjectId, ref: "Client", required: true, index: true },
-      // "YYYY-MM" for monthly invoices; null for one-off ones.
+      // "YYYY-MM" for monthly invoices; null for the others.
       month: { type: String, default: null },
+      // weekly / monthly (the days in `period`), or one_off.
+      cycle: { type: String, enum: ["weekly", "monthly", "period", "one_off"], default: "one_off" },
+      period: { from: { type: String, default: null }, to: { type: String, default: null } },
+      // The split: their earnings, our share and theirs, per stretch of the period with one deal.
+      shares: { type: Schema.Types.Mixed, default: null },
       lines: [{ _id: false, label: String, amount: Number }],
       // The client's month as reported by its panel when the invoice was made.
       basis: { type: Schema.Types.Mixed, default: null },
@@ -161,6 +227,7 @@ const invoiceSchema = new Schema(
     { timestamps: true },
 );
 invoiceSchema.index({ client: 1, month: 1 });
+invoiceSchema.index({ client: 1, "period.from": 1 });
 const Invoice = mongoose.model("Invoice", invoiceSchema);
 
 const Payment = mongoose.model(
@@ -278,4 +345,4 @@ const GlobalBan = mongoose.model(
   ).index({ kind: 1, value: 1 }, { unique: true }),
 );
 
-module.exports = { User, Session, PendingLogin, Client, Invoice, Payment, Counter, Audit, Alert, Player, GlobalBan, nextSeq, ROLES };
+module.exports = { User, Session, PendingLogin, Client, Term, Setting, BillingRun, Invoice, Payment, Counter, Audit, Alert, Player, GlobalBan, nextSeq, ROLES };

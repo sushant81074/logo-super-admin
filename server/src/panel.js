@@ -7,13 +7,26 @@ const { decrypt, sha256, signatureFor } = require("./crypto");
 // own key (see updated-backend/src/core/platform.js), so a panel only ever
 // obeys this control panel, and a key taken from one panel opens no other.
 
+const API = "/api/v1";
+
+/**
+ * The path a panel serves `path` at: callers always speak /api/v1/...; a panel whose API
+ * is under another path on its host (client.api_base, e.g. /matka-api/v1) gets that.
+ * The signature covers this real path, which is what the panel sees.
+ */
+const pathFor = (client, path) => {
+  const base = client.api_base || API;
+  return base !== API && (path === API || path.startsWith(`${API}/`) || path.startsWith(`${API}?`)) ? base + path.slice(API.length) : path;
+};
+
 /**
  * Sends one signed request to a client's panel. `path` is the API path with
  * its query (e.g. "/api/v1/platform/info"). Never throws: returns
  * `{ ok, status, data, error, ms }` (status 0 when the panel can't be reached).
  */
-const call = async (client, { method = "GET", path, body, raw, actor = "system", timeoutMs = 15000 }) => {
+const call = async (client, { method = "GET", path: asked, body, raw, actor = "system", timeoutMs = 15000 }) => {
   const started = Date.now();
+  const path = pathFor(client, asked);
   let key;
   try {
     key = decrypt(client.key_enc);
@@ -102,4 +115,4 @@ const forEachClient = async (clients, task, limit = 8) => {
  */
 const relayStatus = (status) => (status >= 400 && status < 500 && status !== 401 ? status : 502);
 
-module.exports = { call, check, forEachClient, relayStatus };
+module.exports = { call, check, forEachClient, relayStatus, pathFor };

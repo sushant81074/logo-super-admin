@@ -16,6 +16,9 @@ const THEMES = {
     { value: "saffron", label: "Saffron (light exchange)" },
     { value: "reddyanna", label: "Reddy Anna (blue exchange)" },
     { value: "royalwin", label: "Royal Win (black & gold exchange)" },
+    { value: "onexbt", label: "1xbt (navy & green sportsbook, light/dark)" },
+    { value: "fairplay", label: "Fairplay (black & orange exchange, dark/light)" },
+    { value: "hyper", label: "Hyper.EX.69 (slate & blue casino, dark/light)" },
   ],
   matka: [{ value: "default", label: "Default" }],
 };
@@ -23,6 +26,9 @@ const LAYOUTS = [
   { value: "auto", label: "The theme’s own" },
   { value: "classic", label: "Classic (sidebar lobby)" },
   { value: "exchange", label: "Exchange (top menu, sports first)" },
+  { value: "onex", label: "1xbt (three columns, rounded menu bar)" },
+  { value: "fairplay", label: "Fairplay (black bar, tab strip, sports panel)" },
+  { value: "hyper", label: "Hyper.EX.69 (folding rail, pill tabs, casino rows)" },
 ];
 const LIMITS = { logo: 256 * 1024, favicon: 64 * 1024 };
 const SUPPORT = [

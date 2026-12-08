@@ -26,7 +26,7 @@ router.all("/clients/:id/panel/*", load, async (req, res) => {
   if (asset) {
     if (req.method !== "GET" || !can(req.user, "panel.read")) return res.status(403).json({ status: false, message: "Not allowed." });
     try {
-      const upstream = await fetch(`${req.client.api_url}${rest}${query}`, { signal: AbortSignal.timeout(15000) });
+      const upstream = await fetch(`${req.client.api_url}${panel.pathFor(req.client, rest)}${query}`, { signal: AbortSignal.timeout(15000) });
       res.status(upstream.status);
       for (const header of ["content-type", "cache-control", "last-modified", "etag"]) {
         const value = upstream.headers.get(header);

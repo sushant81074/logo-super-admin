@@ -15,8 +15,15 @@ const checkApiUrl = (value) => {
     return { error: "api_url must be a URL such as https://api.client.com" };
   }
   if (!["http:", "https:"].includes(url.protocol)) return { error: "api_url must start with https:// (or http:// on a private network)." };
-  if (url.pathname !== "/" || url.search || url.hash) return { error: "api_url must be just the origin (no path): the panel's API is at /api/v1 there." };
+  if (url.pathname !== "/" || url.search || url.hash) return { error: "api_url must be just the origin (no path): give its API path separately." };
   return { url: url.origin };
+};
+
+/** The API's path on the panel's host: /api/v1, or another like /matka-api/v1. */
+const checkApiBase = (value) => {
+  const base = String(value ?? "").trim().replace(/\/+$/, "") || "/api/v1";
+  if (!/^(\/[A-Za-z0-9._-]+)+$/.test(base)) return { error: "API path must look like /api/v1 (letters, digits, dots, dashes; no query)." };
+  return { base };
 };
 
 /** Every client that is not archived (or the listed ids / codes). */
@@ -55,4 +62,4 @@ const view = (c, extra = {}) => {
   return { ...rest, id: String(o._id), ...extra };
 };
 
-module.exports = { LEVELS, CODE, checkApiUrl, pick, fresh, envFor, setLevel, view };
+module.exports = { LEVELS, CODE, checkApiUrl, checkApiBase, pick, fresh, envFor, setLevel, view };
