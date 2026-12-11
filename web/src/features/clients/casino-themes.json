@@ -1,0 +1,69 @@
+{
+  "note": "Written by updated-frontend/scripts/make-casino-skins.mjs; edit updated-frontend/scripts/casino-palettes.mjs.",
+  "layouts": [
+    "parimth",
+    "jetsetspn",
+    "goldenbt",
+    "rolletto",
+    "winstler",
+    "frestbt",
+    "jackofalltrades",
+    "mystakebt",
+    "donbt",
+    "kasino"
+  ],
+  "themes": {
+    "parimth": {
+      "layout": "parimth",
+      "mode": "dark"
+    },
+    "jetsetspn": {
+      "layout": "jetsetspn",
+      "mode": "dark"
+    },
+    "goldenbt": {
+      "layout": "goldenbt",
+      "mode": "dark"
+    },
+    "rolletto": {
+      "layout": "rolletto",
+      "mode": "dark"
+    },
+    "winstler": {
+      "layout": "winstler",
+      "mode": "dark"
+    },
+    "spintime": {
+      "layout": "winstler",
+      "mode": "dark"
+    },
+    "gxmble": {
+      "layout": "winstler",
+      "mode": "dark"
+    },
+    "trixino": {
+      "layout": "winstler",
+      "mode": "dark"
+    },
+    "mystakebt": {
+      "layout": "mystakebt",
+      "mode": "dark"
+    },
+    "donbt": {
+      "layout": "donbt",
+      "mode": "dark"
+    },
+    "kasino": {
+      "layout": "kasino",
+      "mode": "dark"
+    },
+    "jackofalltrades": {
+      "layout": "jackofalltrades",
+      "mode": "dark"
+    },
+    "frestbt": {
+      "layout": "frestbt",
+      "mode": "dark"
+    }
+  }
+}

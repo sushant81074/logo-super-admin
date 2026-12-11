@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Pause, Play, Plus, RefreshCw, Settings2 } from "lucide-react";
+import { ChevronDown, Pause, Play, Plus, RefreshCw, Settings2 } from "lucide-react";
 
 import { api } from "@/api/client";
 import { useAction, useCan } from "@/api/hooks";
@@ -39,13 +39,43 @@ function plannedResult(m) {
 }
 
 function ControlBadge({ m }) {
-  if (m.director === "CANCELLED") return <Badge variant="destructive" className="whitespace-nowrap">Called off</Badge>;
+  if (m.director === "CANCELLED")
+    return (
+      <Badge variant="destructive" className="whitespace-nowrap">
+        Called off
+      </Badge>
+    );
   if (m.director === "DONE") return <Badge variant="secondary">Finished</Badge>;
-  if (m.locked) return <Badge variant="outline" className="whitespace-nowrap">Locked</Badge>;
-  return <Badge variant="success" className="whitespace-nowrap">Open</Badge>;
+  if (m.locked)
+    return (
+      <Badge variant="outline" className="whitespace-nowrap">
+        Locked
+      </Badge>
+    );
+  return (
+    <Badge variant="success" className="whitespace-nowrap">
+      Open
+    </Badge>
+  );
 }
 
-function MatchTable({ rows, open, onOpen, books }) {
+/** Opens the clicked match's details in a row right under it, scrolled into view. */
+function DetailRow({ cols, children }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, []);
+  return (
+    <tr ref={ref} className="border-b bg-primary/5">
+      <td colSpan={cols} className="p-2 sm:p-3">
+        {children}
+      </td>
+    </tr>
+  );
+}
+
+function MatchTable({ rows, open, onOpen, books, detail }) {
+  const cols = books ? 7 : 6;
   return (
     <div className="overflow-auto">
       <table className="w-full text-sm">
@@ -62,32 +92,46 @@ function MatchTable({ rows, open, onOpen, books }) {
         </thead>
         <tbody>
           {rows.map((m) => (
-            <tr key={m.matchId} className={cn("cursor-pointer border-b last:border-0 hover:bg-accent/30", open === m.matchId && "bg-primary/5")} onClick={() => onOpen(open === m.matchId ? null : m.matchId)}>
-              <td className="px-4 py-3">
-                <Badge variant="outline">{m.format}</Badge>
-              </td>
-              <td className="px-3 py-3">
-                <p className="font-medium">{m.name}</p>
-                <p className="text-[11px] text-muted-foreground">{m.origin === "MANUAL" ? `Set up by ${m.createdBy ?? "an operator"}` : "Scheduled by the director"}</p>
-              </td>
-              <td className="px-3 py-3 text-xs tabular-nums">
-                <div>{m.summary.home || "—"}</div>
-                <div>{m.summary.away || ""}</div>
-                <div className="text-muted-foreground">{m.summary.status}</div>
-              </td>
-              <td className="whitespace-nowrap px-3 py-3 text-xs">
-                {time(m.startTime)} – ~{time(m.projectedEndAt)}
-              </td>
-              <td className="px-3 py-3 text-xs">{plannedResult(m)}</td>
-              {books && (
-                <td className="px-3 py-3 text-xs">
-                  <BookCell b={books[m.matchId]} />
+            <Fragment key={m.matchId}>
+              <tr
+                className={cn("cursor-pointer border-b hover:bg-accent/30", open === m.matchId ? "bg-primary/5" : "last:border-0")}
+                onClick={() => onOpen(open === m.matchId ? null : m.matchId)}
+                aria-expanded={open === m.matchId}
+              >
+                <td className="px-4 py-3">
+                  <span className="flex items-center gap-2">
+                    <ChevronDown
+                      className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open === m.matchId && "rotate-180 text-primary")}
+                    />
+                    <Badge variant="outline">{m.format}</Badge>
+                  </span>
                 </td>
-              )}
-              <td className="px-3 py-3">
-                <ControlBadge m={m} />
-              </td>
-            </tr>
+                <td className="px-3 py-3">
+                  <p className="font-medium">{m.name}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {m.origin === "MANUAL" ? `Set up by ${m.createdBy ?? "an operator"}` : "Scheduled by the director"}
+                  </p>
+                </td>
+                <td className="px-3 py-3 text-xs tabular-nums">
+                  <div>{m.summary.home || "—"}</div>
+                  <div>{m.summary.away || ""}</div>
+                  <div className="text-muted-foreground">{m.summary.status}</div>
+                </td>
+                <td className="whitespace-nowrap px-3 py-3 text-xs">
+                  {time(m.startTime)} – ~{time(m.projectedEndAt)}
+                </td>
+                <td className="px-3 py-3 text-xs">{plannedResult(m)}</td>
+                {books && (
+                  <td className="px-3 py-3 text-xs">
+                    <BookCell b={books[m.matchId]} />
+                  </td>
+                )}
+                <td className="px-3 py-3">
+                  <ControlBadge m={m} />
+                </td>
+              </tr>
+              {open === m.matchId && detail && <DetailRow cols={cols}>{detail(m)}</DetailRow>}
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -103,13 +147,19 @@ function MatchPanel({ m, operate, onClose }) {
   const [resultOpen, setResultOpen] = useState(false);
   const canChange = operate && m.director === "ACTIVE" && !m.locked;
   const { data: detail } = useMatchDetail(m.matchId, m.planVersion);
-  const callOff = useAction(() => api.post(`virtual/matches/${m.matchId}/cancel`, { reason: "Called off from the control panel" }), { invalidate: ["virtual"], success: "Called off; every market is voided." });
+  const callOff = useAction(() => api.post(`virtual/matches/${m.matchId}/cancel`, { reason: "Called off from the control panel" }), {
+    invalidate: ["virtual"],
+    success: "Called off; every market is voided.",
+  });
 
   return (
     <Panel
       title={
         <span>
-          {m.name} <span className="font-normal text-muted-foreground">· {m.format} · plan v{m.planVersion}</span>
+          {m.name}{" "}
+          <span className="font-normal text-muted-foreground">
+            · {m.format} · plan v{m.planVersion}
+          </span>
         </span>
       }
       actions={
@@ -124,7 +174,14 @@ function MatchPanel({ m, operate, onClose }) {
               size="sm"
               variant="destructive"
               loading={callOff.isPending}
-              onClick={async () => (await confirm({ title: `Call off ${m.name}?`, description: "The match stops and every market on it is voided on every client.", tone: "danger", confirmLabel: "Call off" })) && callOff.mutate()}
+              onClick={async () =>
+                (await confirm({
+                  title: `Call off ${m.name}?`,
+                  description: "The match stops and every market on it is voided on every client.",
+                  tone: "danger",
+                  confirmLabel: "Call off",
+                })) && callOff.mutate()
+              }
             >
               Call off
             </Button>
@@ -139,7 +196,11 @@ function MatchPanel({ m, operate, onClose }) {
         <div>
           <p className="mb-4 text-sm">
             Toss: <b>{sideName(m, m.plan.toss.wonBy)}</b> chose to {m.plan.toss.decision.toLowerCase()}. Planned result: <b>{plannedResult(m)}</b>.{" "}
-            {m.locked ? <span className="text-primary">Locked: no more changes.</span> : <span className="text-muted-foreground">Changes stop at over {m.lockFromOver} of the chase.</span>}
+            {m.locked ? (
+              <span className="text-warning">Locked: no more changes.</span>
+            ) : (
+              <span className="text-muted-foreground">Changes stop at over {m.lockFromOver} of the chase.</span>
+            )}
           </p>
           {m.plan.innings.map((inn, k) => (
             <div key={k} className="mb-4">
@@ -187,7 +248,10 @@ function MatchPanel({ m, operate, onClose }) {
               </div>
             </div>
           ))}
-          <p className="text-xs text-muted-foreground">Each box is an over: planned runs/wickets, and under it the runs actually scored. A blue border means an operator set it. Click an over still to come to change it.</p>
+          <p className="text-xs text-muted-foreground">
+            Each box is an over: planned runs/wickets, and under it the runs actually scored. A blue border means an operator set it. Click an over still to
+            come to change it.
+          </p>
         </div>
         <div className="border-t pt-4 xl:border-l xl:border-t-0 xl:pl-6 xl:pt-0">
           <p className="mb-2 text-sm font-medium">The book</p>
@@ -202,10 +266,22 @@ function MatchPanel({ m, operate, onClose }) {
 
 function OverDialog({ m, k, i, onClose }) {
   const o = m.plan.innings[k].overs[i];
-  const [v, setV] = useState({ runs: String(o.runs), wickets: String(o.wickets), wides: String(o.wides), noBalls: String(o.noBalls), balls: o.balls?.join(" ") ?? "" });
+  const [v, setV] = useState({
+    runs: String(o.runs),
+    wickets: String(o.wickets),
+    wides: String(o.wides),
+    noBalls: String(o.noBalls),
+    balls: o.balls?.join(" ") ?? "",
+  });
   const exact = Boolean(v.balls.trim());
   const save = useAction(
-    () => api.post(`virtual/matches/${m.matchId}/over`, exact ? { innings: k + 1, over: i + 1, balls: v.balls.trim() } : { innings: k + 1, over: i + 1, runs: +v.runs, wickets: +v.wickets, wides: +v.wides, noBalls: +v.noBalls }),
+    () =>
+      api.post(
+        `virtual/matches/${m.matchId}/over`,
+        exact
+          ? { innings: k + 1, over: i + 1, balls: v.balls.trim() }
+          : { innings: k + 1, over: i + 1, runs: +v.runs, wickets: +v.wickets, wides: +v.wides, noBalls: +v.noBalls },
+      ),
     { invalidate: ["virtual"], success: `Over ${i + 1} set; the rest of the innings was re-planned around it.` },
   );
   const fields = [
@@ -221,7 +297,9 @@ function OverDialog({ m, k, i, onClose }) {
           <DialogTitle>
             Innings {k + 1}, over {i + 1}
           </DialogTitle>
-          <DialogDescription>The other overs still to come in this innings are re-planned so the innings total, and the result, stay as planned.</DialogDescription>
+          <DialogDescription>
+            The other overs still to come in this innings are re-planned so the innings total, and the result, stay as planned.
+          </DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-4 gap-2">
           {fields.map(([f, label]) => (
@@ -268,16 +346,18 @@ function ResultDialog({ m, detail, onClose }) {
   });
   const shown = preview && preview.key === JSON.stringify(bodyOf()) ? preview : null;
   const now = valueOn(book, detail?.markets);
-  const save = useAction(
-    () => api.post(`virtual/matches/${m.matchId}/result`, bodyOf()),
-    { invalidate: ["virtual"], success: "Result changed; the overs still to come were re-planned." },
-  );
+  const save = useAction(() => api.post(`virtual/matches/${m.matchId}/result`, bodyOf()), {
+    invalidate: ["virtual"],
+    success: "Result changed; the overs still to come were re-planned.",
+  });
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Change the result</DialogTitle>
-          <DialogDescription>Overs already bowled stay as they are. The overs still to come are re-planned to land on this result from where the match stands.</DialogDescription>
+          <DialogDescription>
+            Overs already bowled stay as they are. The overs still to come are re-planned to land on this result from where the match stands.
+          </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Winner">
@@ -295,17 +375,27 @@ function ResultDialog({ m, detail, onClose }) {
             <Input type="number" min={1} value={margin} onChange={(e) => setMargin(e.target.value)} />
           </Field>
           <Field label="First innings total" hint={firstInningsOpen ? "Empty: keep" : "Already decided"}>
-            <Input type="number" min={20} value={total} disabled={!firstInningsOpen} placeholder={String(m.plan.totals[0].runs)} onChange={(e) => setTotal(e.target.value)} />
+            <Input
+              type="number"
+              min={20}
+              value={total}
+              disabled={!firstInningsOpen}
+              placeholder={String(m.plan.totals[0].runs)}
+              onChange={(e) => setTotal(e.target.value)}
+            />
           </Field>
         </div>
         <WinnerCosts m={m} detail={detail} book={book} />
         {shown && (
           <div className="rounded-md border border-primary/40 bg-primary/5 p-3 text-xs">
             <p>
-              One way to land it: innings totals {shown.plan.totals[0].runs}/{shown.plan.totals[0].wickets} and {shown.plan.totals[1].runs}/{shown.plan.totals[1].wickets}. On the book:{" "}
-              <b className={houseTone(shown.value.house)}>{house(shown.value.house)}</b> (the plan now: <span className={houseTone(now.house)}>{house(now.house)}</span>).
+              One way to land it: innings totals {shown.plan.totals[0].runs}/{shown.plan.totals[0].wickets} and {shown.plan.totals[1].runs}/
+              {shown.plan.totals[1].wickets}. On the book: <b className={houseTone(shown.value.house)}>{house(shown.value.house)}</b> (the plan now:{" "}
+              <span className={houseTone(now.house)}>{house(now.house)}</span>).
             </p>
-            <p className="mt-1 text-muted-foreground">Margins and totals left empty are drawn again when you change the result, so the figure can move a little; set them to fix it.</p>
+            <p className="mt-1 text-muted-foreground">
+              Margins and totals left empty are drawn again when you change the result, so the figure can move a little; set them to fix it.
+            </p>
           </div>
         )}
         <div className="flex justify-end gap-2">
@@ -329,7 +419,17 @@ function ResultDialog({ m, detail, onClose }) {
 const RANDOM = "random";
 
 function NewMatchDialog({ teams, onClose }) {
-  const [v, setV] = useState({ format: "T20", home: RANDOM, away: RANDOM, startInMin: "10", tossWonBy: RANDOM, decision: "BAT", winner: RANDOM, total: "", margin: "" });
+  const [v, setV] = useState({
+    format: "T20",
+    home: RANDOM,
+    away: RANDOM,
+    startInMin: "10",
+    tossWonBy: RANDOM,
+    decision: "BAT",
+    winner: RANDOM,
+    total: "",
+    margin: "",
+  });
   const set = (k, val) => setV({ ...v, [k]: val });
   const firstBat = v.tossWonBy === RANDOM ? null : v.decision === "BAT" ? v.tossWonBy : v.tossWonBy === "home" ? "away" : "home";
   const create = useAction(
@@ -377,7 +477,12 @@ function NewMatchDialog({ teams, onClose }) {
           <DialogDescription>Anything left random is picked when the match is made. The result can still be changed until the lock.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Format">{pick("format", FORMATS.map((f) => [f, f]))}</Field>
+          <Field label="Format">
+            {pick(
+              "format",
+              FORMATS.map((f) => [f, f]),
+            )}
+          </Field>
           <Field label="Home">{pick("home", teamOptions)}</Field>
           <Field label="Away">{pick("away", teamOptions)}</Field>
           <Field label="Starts in (minutes)">
@@ -399,7 +504,10 @@ function NewMatchDialog({ teams, onClose }) {
           <Field label="First innings total" hint="Empty: around par">
             <Input type="number" value={v.total} onChange={(e) => set("total", e.target.value)} />
           </Field>
-          <Field label={v.winner !== RANDOM && firstBat ? (v.winner === firstBat ? "Win by runs" : "Win by wickets") : "Margin"} hint={v.winner !== RANDOM && firstBat ? "Empty: random" : "Pick the toss and the winner first"}>
+          <Field
+            label={v.winner !== RANDOM && firstBat ? (v.winner === firstBat ? "Win by runs" : "Win by wickets") : "Margin"}
+            hint={v.winner !== RANDOM && firstBat ? "Empty: random" : "Pick the toss and the winner first"}
+          >
             <Input type="number" value={v.margin} disabled={v.winner === RANDOM || !firstBat} onChange={(e) => set("margin", e.target.value)} />
           </Field>
         </div>
@@ -430,13 +538,17 @@ function SettingsDialog({ settings, onClose }) {
     ["staggerMin", "Starts apart (min)"],
     ["marginPct", "Market margin %"],
   ];
-  const sec = (f, key) => <Input type="number" step="0.5" value={s.formats[f][key] / 1000} onChange={(e) => fmt(f, key, Math.round(num(e.target.value) * 1000))} />;
+  const sec = (f, key) => (
+    <Input type="number" step="0.5" value={s.formats[f][key] / 1000} onChange={(e) => fmt(f, key, Math.round(num(e.target.value) * 1000))} />
+  );
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>Director settings</DialogTitle>
-          <DialogDescription>How many matches run at once and how each format is timed. Timings apply to the next ball; a match already planned keeps its overs.</DialogDescription>
+          <DialogDescription>
+            How many matches run at once and how each format is timed. Timings apply to the next ball; a match already planned keeps its overs.
+          </DialogDescription>
         </DialogHeader>
         <label className="flex items-center gap-3 text-sm">
           <Switch checked={s.enabled} onCheckedChange={(enabled) => setS({ ...s, enabled })} />
@@ -500,7 +612,15 @@ function SettingsDialog({ settings, onClose }) {
 /** House mode: off unless turned on. The director then re-plans to the result that pays least, within these limits. */
 function HouseSettings({ house: h, onChange }) {
   if (!h) return null;
-  const num = (key) => <Input type="number" min={0} value={h[key]} disabled={!h.enabled} onChange={(e) => onChange({ [key]: e.target.value === "" ? 0 : Number(e.target.value) })} />;
+  const num = (key) => (
+    <Input
+      type="number"
+      min={0}
+      value={h[key]}
+      disabled={!h.enabled}
+      onChange={(e) => onChange({ [key]: e.target.value === "" ? 0 : Number(e.target.value) })}
+    />
+  );
   const flag = (key, label) => (
     <label className="flex items-center gap-2 text-sm">
       <Switch checked={h[key]} disabled={!h.enabled} onCheckedChange={(v) => onChange({ [key]: v })} />
@@ -514,7 +634,8 @@ function HouseSettings({ house: h, onChange }) {
         House mode
       </label>
       <p className="text-xs text-muted-foreground">
-        At the points below, the director reads the book and re-plans the match to the result that pays least, as a change made from here would: never once the lock has started, and every change in the activity log with the figures.
+        At the points below, the director reads the book and re-plans the match to the result that pays least, as a change made from here would: never once the
+        lock has started, and every change in the activity log with the figures.
       </p>
       <div className="flex flex-wrap gap-x-6 gap-y-2">
         {flag("atInningsBreak", "At the innings break")}
@@ -548,15 +669,28 @@ export default function VirtualCricketPage() {
   const operate = can("panel.operate") && can("bulk.run");
   const [open, setOpen] = useState(null);
   const [dialog, setDialog] = useState(null); // "new" | "settings"
-  const toggle = useAction((running) => api.put("virtual/settings", { running }), { invalidate: ["virtual"], success: (r) => (r.data.running ? "Resumed." : "Paused: no new balls until resumed.") });
+  const toggle = useAction((running) => api.put("virtual/settings", { running }), {
+    invalidate: ["virtual"],
+    success: (r) => (r.data.running ? "Resumed." : "Paused: no new balls until resumed."),
+  });
 
   const active = d?.matches.filter((m) => m.director === "ACTIVE") ?? [];
   const finished = d?.matches.filter((m) => m.director !== "ACTIVE") ?? [];
-  const selected = d?.matches.find((m) => m.matchId === open) ?? null;
   const { data: books } = useBooks(active.map((m) => m.matchId));
+  // The open match's plan and book, shown in a row right under it.
+  const detail = (m) => <MatchPanel key={m.matchId} m={m} operate={operate} onClose={() => setOpen(null)} />;
 
   const pauseOrResume = async () => {
-    if (d.running && !(await confirm({ title: "Pause every virtual match?", description: "Matches in play stop where they are (markets stay suspended between balls) until you resume.", tone: "danger", confirmLabel: "Pause" }))) return;
+    if (
+      d.running &&
+      !(await confirm({
+        title: "Pause every virtual match?",
+        description: "Matches in play stop where they are (markets stay suspended between balls) until you resume.",
+        tone: "danger",
+        confirmLabel: "Pause",
+      }))
+    )
+      return;
     toggle.mutate(!d.running);
   };
 
@@ -569,7 +703,9 @@ export default function VirtualCricketPage() {
           <>
             {d && (
               <>
-                <Badge variant={d.running && d.settings.enabled ? "success" : "outline"}>{!d.running ? "Paused" : d.settings.enabled ? "Running" : "Not scheduling new matches"}</Badge>
+                <Badge variant={d.running && d.settings.enabled ? "success" : "outline"}>
+                  {!d.running ? "Paused" : d.settings.enabled ? "Running" : "Not scheduling new matches"}
+                </Badge>
                 {d.settings.house?.enabled && <Badge variant="secondary">House mode on</Badge>}
               </>
             )}
@@ -595,10 +731,19 @@ export default function VirtualCricketPage() {
       {error && !d && <p className="text-sm text-destructive">{error.message}</p>}
       {d && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard label="In play" value={d.live} hint={`At least ${d.settings.minLive} kept in play`} tone={d.live >= d.settings.minLive ? "success" : "warning"} />
+          <StatCard
+            label="In play"
+            value={d.live}
+            hint={`At least ${d.settings.minLive} kept in play`}
+            tone={d.live >= d.settings.minLive ? "success" : "warning"}
+          />
           <StatCard label="Coming up" value={d.upcoming} hint={`Scheduled up to ${d.settings.scheduleAheadMin} min ahead`} />
           <StatCard label="Finished (last 3 h)" value={finished.filter((m) => m.director === "DONE").length} />
-          <StatCard label="Director" value={d.leader ? "Active" : "Standby"} hint={d.leader ? "This odds-collector runs the matches" : "Another odds-collector instance runs them"} />
+          <StatCard
+            label="Director"
+            value={d.leader ? "Active" : "Standby"}
+            hint={d.leader ? "This odds-collector runs the matches" : "Another odds-collector instance runs them"}
+          />
         </div>
       )}
       <Panel title="In play and coming up" bodyClassName="p-0">
@@ -606,14 +751,13 @@ export default function VirtualCricketPage() {
           {d && !active.length ? (
             <EmptyState title="No virtual matches yet" description="While the director is running it schedules matches within seconds." />
           ) : (
-            d && <MatchTable rows={active} open={open} onOpen={setOpen} books={books} />
+            d && <MatchTable rows={active} open={open} onOpen={setOpen} books={books} detail={detail} />
           )}
         </LoadingOverlay>
       </Panel>
-      {selected && <MatchPanel key={selected.matchId} m={selected} operate={operate} onClose={() => setOpen(null)} />}
       {finished.length > 0 && (
         <Panel title="Finished and called off" bodyClassName="p-0">
-          <MatchTable rows={finished} open={open} onOpen={setOpen} />
+          <MatchTable rows={finished} open={open} onOpen={setOpen} detail={detail} />
         </Panel>
       )}
       {dialog === "new" && d && <NewMatchDialog teams={d.teams} onClose={() => setDialog(null)} />}

@@ -521,7 +521,7 @@ export default function ClientPage() {
         </div>
       )}
       {client.billing_lock && (
-        <div className="rounded-xl border border-primary/40 bg-primary/10 p-4 text-sm">Locked automatically on {formatDateTime(client.billing_lock.at)} for an overdue invoice. Recording the payment reopens it.</div>
+        <div className="rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm">Locked automatically on {formatDateTime(client.billing_lock.at)} for an overdue invoice. Recording the payment reopens it.</div>
       )}
       <Tabs defaultValue="business">
         <TabsList>

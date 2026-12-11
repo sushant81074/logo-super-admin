@@ -21,6 +21,8 @@ const editable = (body) => {
   for (const group of ["domains", "contact", "plan", "contract"]) {
     if (body[group] && typeof body[group] === "object") for (const [k, v] of Object.entries(body[group])) out[`${group}.${k}`] = v;
   }
+  // A phone keeps digits, dashes and one leading +.
+  if (out["contact.phone"] !== undefined) out["contact.phone"] = String(out["contact.phone"] ?? "").replace(/[^\d+-]/g, "").replace(/(?!^)\+/g, "").slice(0, 20);
   // Contract days: "YYYY-MM-DD" or blank.
   for (const key of CONTRACT_DAYS) if (out[`contract.${key}`] !== undefined) out[`contract.${key}`] = deals.DAY.test(String(out[`contract.${key}`] ?? "")) ? String(out[`contract.${key}`]) : null;
   return out;

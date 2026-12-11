@@ -324,7 +324,7 @@ export default function BillingPage() {
                 { key: "name", header: "Client", cell: (r) => <div><p className="font-medium">{r.name}</p><p className="text-xs text-muted-foreground">{r.contract?.provided_on ? `Provided ${dayLabel(r.contract.provided_on)}` : r.code}</p></div> },
                 { key: "product", header: "Product", cell: (r) => <div className="space-y-1"><ProductBadge product={r.product} /><ModelBadge model={r.model} /></div> },
                 { key: "stage", header: "Contract", cell: (r) => <StageBadge stage={r.contract?.stage} /> },
-                { key: "level", header: "Panel", cell: (r) => <div className="space-y-0.5"><LevelBadge level={r.level} />{r.billing_lock && <p className="text-[11px] text-primary">Billing lock</p>}</div> },
+                { key: "level", header: "Panel", cell: (r) => <div className="space-y-0.5"><LevelBadge level={r.level} />{r.billing_lock && <p className="text-[11px] text-warning">Billing lock</p>}</div> },
                 { key: "deal", header: "Deal (ours / theirs)", cell: (r) => <div className="text-xs"><DealText deal={r.deal} /><p className="text-muted-foreground">{r.plan?.cycle === "monthly" ? "Monthly" : "Weekly"}</p></div> },
                 { key: "invoiced", header: "Invoiced", className: "text-right tabular-nums", cell: (r) => formatINR(r.invoiced) },
                 { key: "paid", header: "Received", className: "text-right tabular-nums", cell: (r) => formatINR(r.paid) },

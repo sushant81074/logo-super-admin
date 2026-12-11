@@ -2,6 +2,7 @@ const express = require("express");
 
 const QRCode = require("qrcode");
 
+const { exchange } = require("../channel");
 const { allow, audit, checkPassword, endSession, hashPassword, needsTwoFactor, permissionsOf, requireUser, startSession } = require("../auth");
 const config = require("../config");
 const { decrypt, encrypt, randomToken, sha256 } = require("../crypto");
@@ -60,7 +61,12 @@ const freshRecoveryCodes = async (user) => {
 };
 const strong = (password) => typeof password === "string" && password.length >= 10;
 
+// Every sign-in sets up the encrypted channel (src/channel.js); a page without it is out of date.
+const CHANNEL_REQUIRED = { status: false, message: "Reload the page to sign in (it is out of date).", code: "CHANNEL_REQUIRED" };
+const hasClientKey = (req) => Boolean(exchange(req.body?.client_key, "check"));
+
 router.post("/auth/login", async (req, res) => {
+  if (!hasClientKey(req)) return res.status(400).json(CHANNEL_REQUIRED);
   const email = String(req.body?.email ?? "").toLowerCase().trim();
   if (locked(email)) return res.status(429).json({ status: false, message: "Too many wrong passwords. Try again in 5 minutes." });
   const user = await User.findOne({ email });
@@ -79,13 +85,14 @@ router.post("/auth/login", async (req, res) => {
   await user.save();
   // A role that must use it but hasn't set it up gets a session that can only set it up.
   const setupRequired = needsTwoFactor(user);
-  await startSession(req, res, user, { setupOnly: setupRequired });
+  const channel = await startSession(req, res, user, { setupOnly: setupRequired });
   req.user = view(user);
   audit(req, "auth.login", { detail: { two_factor: setupRequired ? "setup required" : "not used" } });
-  res.json({ status: true, data: signedIn(user, { enabled: false, required: setupRequired, setup_required: setupRequired }) });
+  res.json({ status: true, channel, data: signedIn(user, { enabled: false, required: setupRequired, setup_required: setupRequired }) });
 });
 
 router.post("/auth/login/code", async (req, res) => {
+  if (!hasClientKey(req)) return res.status(400).json(CHANNEL_REQUIRED);
   const pending = await PendingLogin.findOne({ hash: sha256(String(req.body?.ticket ?? "")), expires_at: { $gt: new Date() } });
   if (!pending) return res.status(400).json({ status: false, message: "That sign-in has expired. Enter your password again.", code: "TICKET_EXPIRED" });
   const user = await User.findById(pending.user);
@@ -108,11 +115,11 @@ router.post("/auth/login/code", async (req, res) => {
   failures.delete(user.email);
   user.last_login_at = new Date();
   await user.save();
-  await startSession(req, res, user);
+  const channel = await startSession(req, res, user);
   req.user = view(user);
   const left = ((await User.findById(user._id).lean()).recovery_hashes ?? []).length;
   audit(req, "auth.login", { detail: { two_factor: how, ...(how === "recovery" ? { recovery_codes_left: left } : {}) } });
-  res.json({ status: true, data: { ...signedIn(user, { enabled: true, required: needsTwoFactor(user), setup_required: false }), recovery_codes_left: left } });
+  res.json({ status: true, channel, data: { ...signedIn(user, { enabled: true, required: needsTwoFactor(user), setup_required: false }), recovery_codes_left: left } });
 });
 
 router.post("/auth/logout", async (req, res) => {

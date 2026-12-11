@@ -143,16 +143,9 @@ const startPanel = async (code, { markets, rounds, stake = 30000 }) => {
 
 // ---- The control panel ----
 
-const cookieOf = (res) => (res.headers.get("set-cookie") ?? "").split(";")[0];
+const { channelFetch, cookieOf } = require("./channel-client");
 
-const call = async (method, url, { cookie, body } = {}) => {
-  const res = await fetch(control.origin + url, {
-    method,
-    headers: { "content-type": "application/json", "x-sa": "1", ...(cookie ? { cookie } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  return { status: res.status, body: await res.json().catch(() => null), res };
-};
+const call = (method, url, { cookie, body } = {}) => channelFetch(control.origin, method, url, { cookie, body, headers: { "x-sa": "1" } });
 
 const signIn = async (email, password) => {
   const r = await call("POST", "/api/auth/login", { body: { email, password } });

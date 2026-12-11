@@ -34,7 +34,7 @@ export function StatCard({ label, value, hint, tone = "default", icon: Icon }) {
   const tones = {
     default: "text-foreground",
     success: "text-success",
-    warning: "text-primary",
+    warning: "text-warning",
     danger: "text-destructive",
   };
   return (

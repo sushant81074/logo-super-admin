@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Copy, KeyRound, Lock, Power, ShieldOff } from "lucide-react";
 
 import { api } from "@/api/client";
-import { useAction, useBillingSettings } from "@/api/hooks";
+import { useAction, useBillingSettings, useClients } from "@/api/hooks";
 import { LEVELS } from "@/lib/levels";
 import { notifySuccess } from "@/lib/notify";
 import { cn } from "@/lib/utils";
@@ -31,11 +31,41 @@ const BLANK = {
 
 const NumberInput = ({ value, onChange, ...props }) => <Input type="number" inputMode="decimal" value={value ?? ""} onChange={(e) => onChange(e.target.value === "" ? 0 : Number(e.target.value))} {...props} />;
 
+/** A phone number keeps digits, dashes and one leading +. */
+const cleanPhone = (value) => String(value ?? "").replace(/[^\d+-]/g, "").replace(/(?!^)\+/g, "").slice(0, 20);
+
+/** A code suggested from the name: "Reddy Anna" → "reddy-anna". */
+const codeFrom = (name) => String(name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 31);
+
+/** What is wrong with the Panel API value, or null. The server takes the origin only. */
+const apiUrlProblem = (value) => {
+  let url;
+  try {
+    url = new URL(String(value));
+  } catch {
+    return "Give a URL such as https://api.client.com";
+  }
+  if (!["http:", "https:"].includes(url.protocol)) return "Start with https:// (or http:// on a private network).";
+  if (url.pathname !== "/" || url.search || url.hash) return `Origin only: ${url.origin} (put the path in API path). The player site's address is not the API.`;
+  return null;
+};
+
+const sameUrl = (a, b) => String(a ?? "").replace(/\/+$/, "").toLowerCase() === String(b ?? "").replace(/\/+$/, "").toLowerCase();
+
+// What happens when an invoice is still unpaid after the grace days.
+const OVERDUE = [
+  { value: "admin_locked", label: "Admin panel off", help: "Players carry on; the client's admins can't sign in." },
+  { value: "suspended", label: "Admin and player panels off", help: "Both are closed. Bets already placed still settle." },
+  { value: "none", label: "Do nothing", help: "Only the overdue invoice shows here." },
+];
+
 /** Add a client, or edit one (`client`). On create, shows the key once. `product` presets a new one. */
 export function ClientDialog({ open, onOpenChange, client, onCreated, product = "games" }) {
   const [form, setForm] = useState(BLANK);
   const [deal, setDeal] = useState(BLANK_DEAL);
+  const [tried, setTried] = useState(false);
   const { data: billing } = useBillingSettings();
+  const { data: clients } = useClients();
   const std = billing?.settings;
   useEffect(() => {
     if (!open) return;
@@ -44,6 +74,7 @@ export function ClientDialog({ open, onOpenChange, client, onCreated, product = 
     const blank = { ...BLANK, product, api_base: "/api/v1", plan };
     setForm(client ? { ...blank, ...client, api_base: client.api_base || "/api/v1", domains: { ...BLANK.domains, ...client.domains }, contact: { ...BLANK.contact, ...client.contact }, contract: { ...BLANK.contract, ...Object.fromEntries(Object.entries(client.contract ?? {}).map(([k, v]) => [k, v ?? ""])) }, plan: { ...BLANK.plan, ...client.plan } } : blank);
     setDeal(BLANK_DEAL);
+    setTried(false);
   }, [open, client, product, std]);
   const set = (path, value) =>
     setForm((f) => {
@@ -63,8 +94,14 @@ export function ClientDialog({ open, onOpenChange, client, onCreated, product = 
     },
   );
 
+  const apiProblem = client ? null : apiUrlProblem(form.api_url);
+  // One backend holds one PLATFORM_CLIENT_CODE and key, so it can be only one client.
+  const sharedWith = client ? null : (clients ?? []).find((c) => sameUrl(c.api_url, form.api_url) && sameUrl(c.api_base || "/api/v1", form.api_base || "/api/v1"));
+
   const submit = async (event) => {
     event.preventDefault();
+    setTried(true);
+    if (apiProblem || sharedWith) return;
     const r = await save.mutateAsync().catch(() => null);
     if (!r) return;
     onOpenChange(false);
@@ -74,18 +111,18 @@ export function ClientDialog({ open, onOpenChange, client, onCreated, product = 
   const white = form.model === "white_label";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
+      <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto p-4 sm:p-6 [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{client ? `Edit ${client.name}` : `Add a ${form.product === "matka" ? "matka" : "games"} panel`}</DialogTitle>
           <DialogDescription>{client ? "The code and key are fixed here; rotate the key from the client's page. Change the deal from the client's Billing tab." : "Each client is one panel (backend, player site and admin panel). Add as many games and matka panels as you sell."}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="space-y-5">
-          <div className="grid gap-4 sm:grid-cols-2">
+        <form onSubmit={submit} className="min-w-0 space-y-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Name">
-              <Input value={form.name} onChange={(e) => set("name", e.target.value)} required />
+              <Input value={form.name} onChange={(e) => set("name", e.target.value)} onBlur={() => !client && !form.code && set("code", codeFrom(form.name))} required />
             </Field>
             <Field label="Code" hint="Lowercase, digits, dashes. Becomes the panel's PLATFORM_CLIENT_CODE.">
-              <Input value={form.code} onChange={(e) => set("code", e.target.value.toLowerCase())} disabled={Boolean(client)} pattern="[a-z0-9][a-z0-9-]{1,30}" required />
+              <Input value={form.code} onChange={(e) => set("code", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} disabled={Boolean(client)} pattern="[a-z0-9][a-z0-9\-]{1,30}" placeholder={codeFrom(form.name) || "e.g. reddy-anna"} required />
             </Field>
             <Field label="Business model">
               <Select value={form.model} onValueChange={(v) => set("model", v)}>
@@ -109,8 +146,8 @@ export function ClientDialog({ open, onOpenChange, client, onCreated, product = 
                 </SelectContent>
               </Select>
             </Field>
-            <Field label="Panel API" hint="Origin only, e.g. https://api.client.com">
-              <Input value={form.api_url} onChange={(e) => set("api_url", e.target.value)} required />
+            <Field label="Panel API" hint="The backend's origin, no path, e.g. https://api.client.com" error={form.api_url !== "https://" || tried ? apiProblem ?? (sharedWith && `${sharedWith.name} already uses this backend. One backend holds one key: edit that client, or give this panel its own backend first.`) : null}>
+              <Input value={form.api_url} onChange={(e) => set("api_url", e.target.value.trim())} aria-invalid={Boolean(apiProblem || sharedWith)} required />
             </Field>
             <Field label="API path" hint="/api/v1 normally; another when it is served under a path (e.g. /matka-api/v1)">
               <Input value={form.api_base} onChange={(e) => set("api_base", e.target.value)} placeholder="/api/v1" />
@@ -123,10 +160,10 @@ export function ClientDialog({ open, onOpenChange, client, onCreated, product = 
             </Field>
           </div>
 
-          <fieldset className="space-y-3 rounded-xl border p-4">
+          <fieldset className="min-w-0 space-y-3 rounded-xl border p-3 sm:p-4">
             <legend className="px-1 text-sm font-semibold">Contract</legend>
-            <div className="grid gap-4 sm:grid-cols-4">
-              <Field label="Stage">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Field label="Stage" hint={form.contract.stage === "onboarding" && form.contract.live_on && form.contract.live_on <= new Date().toISOString().slice(0, 10) ? "Live on has passed: set Stage to Live?" : undefined}>
                 <Select value={form.contract.stage} onValueChange={(v) => set("contract.stage", v)}>
                   <SelectTrigger>
                     <SelectValue />
@@ -140,7 +177,7 @@ export function ClientDialog({ open, onOpenChange, client, onCreated, product = 
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="Panel provided on">
+              <Field label="Provided on">
                 <Input type="date" value={form.contract.provided_on} onChange={(e) => set("contract.provided_on", e.target.value)} />
               </Field>
               <Field label="Live on">
@@ -152,24 +189,24 @@ export function ClientDialog({ open, onOpenChange, client, onCreated, product = 
               <Field label="Ends on" hint="Blank: open-ended">
                 <Input type="date" value={form.contract.ends_on} onChange={(e) => set("contract.ends_on", e.target.value)} />
               </Field>
-              <Field label="Agreement ref">
+              <Field label="Agreement ref" hint="Contract number or link">
                 <Input value={form.contract.reference} onChange={(e) => set("contract.reference", e.target.value)} />
               </Field>
-              <Field label="Our account manager">
+              <Field label="Account manager" hint="Who on our side looks after them">
                 <Input value={form.contract.manager} onChange={(e) => set("contract.manager", e.target.value)} />
               </Field>
-              <Field label="Setup fee (one-off)">
+              <Field label="Setup fee (one-off)" hint="Record only; bill it as a one-off invoice">
                 <NumberInput value={form.contract.setup_fee} onChange={(v) => set("contract.setup_fee", v)} min={0} />
               </Field>
               {!white && (
-                <Field label="Sale price">
+                <Field label="Sale price" hint="Record only">
                   <NumberInput value={form.contract.sale_price} onChange={(v) => set("contract.sale_price", v)} min={0} />
                 </Field>
               )}
             </div>
           </fieldset>
 
-          <fieldset className="space-y-3 rounded-xl border p-4">
+          <fieldset className="min-w-0 space-y-3 rounded-xl border p-3 sm:p-4">
             <legend className="px-1 text-sm font-semibold">Deal & invoicing</legend>
             {client ? (
               <p className="text-sm">
@@ -178,11 +215,11 @@ export function ClientDialog({ open, onOpenChange, client, onCreated, product = 
             ) : (
               <>
                 <DealFields value={deal} onChange={setDeal} sold={!white} />
-                <p className="text-xs text-muted-foreground">The deal starts when billing does (bill from / live / provided date, else today).</p>
+                <p className="text-xs text-muted-foreground">Billing and this deal start on Bill from; if that is blank, on Live on, then Provided on, else today.</p>
               </>
             )}
-            <div className="grid gap-4 sm:grid-cols-4">
-              <Field label="Invoiced">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
+              <Field className="lg:col-span-2" label="Invoiced">
                 <Select value={form.plan.cycle} onValueChange={(v) => set("plan.cycle", v)}>
                   <SelectTrigger>
                     <SelectValue />
@@ -199,22 +236,24 @@ export function ClientDialog({ open, onOpenChange, client, onCreated, product = 
               <Field label="Grace (days)">
                 <NumberInput value={form.plan.grace_days} onChange={(v) => set("plan.grace_days", v)} min={0} />
               </Field>
-              <Field label="When overdue">
+              <Field className="sm:col-span-2" label="If still unpaid after grace" hint={OVERDUE.find((o) => o.value === form.plan.overdue_action)?.help}>
                 <Select value={form.plan.overdue_action} onValueChange={(v) => set("plan.overdue_action", v)}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="admin_locked">Lock admins out</SelectItem>
-                    <SelectItem value="suspended">Suspend the panel</SelectItem>
-                    <SelectItem value="none">Do nothing</SelectItem>
+                    {OVERDUE.map((o) => (
+                      <SelectItem key={o.value} value={o.value}>
+                        {o.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </Field>
             </div>
           </fieldset>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Field label="Contact name">
               <Input value={form.contact.name} onChange={(e) => set("contact.name", e.target.value)} />
             </Field>
@@ -222,13 +261,13 @@ export function ClientDialog({ open, onOpenChange, client, onCreated, product = 
               <Input type="email" value={form.contact.email} onChange={(e) => set("contact.email", e.target.value)} />
             </Field>
             <Field label="Contact phone">
-              <Input value={form.contact.phone} onChange={(e) => set("contact.phone", e.target.value)} />
+              <Input type="tel" inputMode="tel" autoComplete="tel" value={form.contact.phone} onChange={(e) => set("contact.phone", cleanPhone(e.target.value))} pattern="\+?[0-9][0-9\-]{5,18}" title="Digits and dashes, with an optional + in front" placeholder="+91-98765-43210" />
             </Field>
           </div>
           <Field label="Notes">
             <Textarea rows={2} value={form.notes} onChange={(e) => set("notes", e.target.value)} />
           </Field>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
@@ -271,7 +310,7 @@ export function KeyDialog({ secret, onClose }) {
 
 const LEVEL_OPTIONS = [
   { level: "active", icon: Power, tone: "border-success/50 bg-success/10" },
-  { level: "admin_locked", icon: Lock, tone: "border-primary/50 bg-primary/10" },
+  { level: "admin_locked", icon: Lock, tone: "border-warning/50 bg-warning/10" },
   { level: "suspended", icon: ShieldOff, tone: "border-destructive/50 bg-destructive/10" },
 ];
 

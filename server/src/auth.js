@@ -2,6 +2,7 @@ const bcrypt = require("bcryptjs");
 
 const config = require("./config");
 const { randomToken, sha256 } = require("./crypto");
+const { exchange, storeKey, useChannel } = require("./channel");
 const { Audit, Session, User } = require("./models");
 
 // Sign-ins: a random token in an httpOnly, same-site cookie (only its hash is
@@ -28,10 +29,21 @@ const cookieOptions = () => ({ httpOnly: true, sameSite: "strict", secure: confi
 /** True when this person's role must use two-step sign-in. */
 const needsTwoFactor = (user) => config.twoFactorRoles.includes(user?.role);
 
+/**
+ * Starts a sign-in with the page's half of the key exchange (`client_key`).
+ * Returns what the page needs to finish it (`{ sid, server_key, server_time }`),
+ * or null when it sent no usable key (nothing is started then).
+ */
 const startSession = async (req, res, user, { setupOnly = false } = {}) => {
   const token = randomToken();
-  await Session.create({ hash: sha256(token), user: user._id, ip: req.ip, user_agent: req.headers["user-agent"], setup_only: setupOnly, expires_at: new Date(Date.now() + config.sessionHours * 3600 * 1000) });
+  const session = new Session({ hash: sha256(token), user: user._id, ip: req.ip, user_agent: req.headers["user-agent"], setup_only: setupOnly, expires_at: new Date(Date.now() + config.sessionHours * 3600 * 1000) });
+  const sid = String(session._id);
+  const channel = exchange(req.body?.client_key, sid);
+  if (!channel) return null;
+  session.channel_key = storeKey(channel.key);
+  await session.save();
   res.cookie(COOKIE, token, { ...cookieOptions(), maxAge: config.sessionHours * 3600 * 1000 });
+  return { sid, server_key: channel.serverKey, server_time: Date.now() };
 };
 
 const endSession = async (req, res) => {
@@ -65,6 +77,8 @@ const requireUser = async (req, res, next) => {
   req.user = { id: String(user._id), name: user.name, email: user.email, role: user.role };
   req.session = session;
   req.twoFactor = { enabled: Boolean(user.totp_enc), required: needsTwoFactor(user), setup_required: setupOnly };
+  // Opens the request's envelope and seals the reply (src/channel.js).
+  if (!useChannel(req, res, session)) return;
   next();
 };
 

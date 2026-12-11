@@ -16,23 +16,9 @@ let control; // { origin, stop }
 let owner; // cookie
 let mongoCtl;
 
-const cookieOf = (res) => (res.headers.get("set-cookie") ?? "").split(";")[0];
+const { channelFetch, cookieOf } = require("./channel-client");
 
-const call = async (method, url, { cookie, body, header = true } = {}) => {
-  const res = await fetch(control.origin + url, {
-    method,
-    headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}), ...(header ? { "x-sa": "1" } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await res.text();
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = { raw: text };
-  }
-  return { status: res.status, body: json, res };
-};
+const call = (method, url, { cookie, body, header = true } = {}) => channelFetch(control.origin, method, url, { cookie, body, headers: header ? { "x-sa": "1" } : {} });
 
 // Authenticator secrets of the people the tests enrolled.
 const secrets = new Map();

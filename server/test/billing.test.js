@@ -56,11 +56,8 @@ const startPanel = async (code, { ggr, base = "/api/v1" }) => {
   return state;
 };
 
-const cookieOf = (res) => (res.headers.get("set-cookie") ?? "").split(";")[0];
-const call = async (method, url, { cookie = owner, body } = {}) => {
-  const res = await fetch(control.origin + url, { method, headers: { "content-type": "application/json", "x-sa": "1", ...(cookie ? { cookie } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
-  return { status: res.status, body: await res.json().catch(() => null), res };
-};
+const { channelFetch, cookieOf } = require("./channel-client");
+const call = (method, url, { cookie = owner, body } = {}) => channelFetch(control.origin, method, url, { cookie, body, headers: { "x-sa": "1" } });
 const signIn = async (email, password) => {
   const r = await call("POST", "/api/auth/login", { cookie: null, body: { email, password } });
   assert.equal(r.status, 200, JSON.stringify(r.body));

@@ -17,9 +17,17 @@ const panel = require("../panel");
 //   - anything else (uploaded images, card art): fetched and passed through.
 const router = express.Router();
 
+const queryString = (query) => {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(query ?? {})) for (const one of [].concat(value)) if (one != null) params.append(name, String(one));
+  const text = params.toString();
+  return text ? `?${text}` : "";
+};
+
 router.all("/clients/:id/panel/*", load, async (req, res) => {
   const rest = `/${req.params[0]}`;
-  const query = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
+  // Sealed requests carry their query inside the envelope (src/channel.js), not in the address.
+  const query = req.channel ? queryString(req.query) : req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
   // Uploaded files and the brand's images (the panels serve them under their API) are
   // fetched like any asset.
   const asset = !rest.startsWith("/api/v1/") || /^\/api\/v1\/(uploads|brand|common\/brand)\//.test(rest);
@@ -53,7 +61,8 @@ router.all("/clients/:id/panel/*", load, async (req, res) => {
   // The panel's own refusals of this channel (a bad signature) are not the person's sign-in ending.
   const status = r.status === 401 ? 502 : r.status;
   res.status(status);
-  return typeof r.data === "string" ? res.send(r.data) : res.json(r.data);
+  // Over the channel every answer is sealed, text included.
+  return typeof r.data === "string" && !req.channel ? res.send(r.data) : res.json(r.data);
 });
 
 module.exports = router;

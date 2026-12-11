@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { useAlerts, useCan, useMe } from "@/api/hooks";
 import { cn } from "@/lib/utils";
+import { BrandBadge, BrandLogo, BRAND } from "@/ui/brand";
 import { Button } from "@/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/ui/sheet";
 
@@ -30,28 +31,23 @@ function Nav({ onNavigate }) {
   const critical = open.some((a) => a.severity === "critical");
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-[var(--shell-topbar-height)] items-center gap-2.5 border-b border-sidebar-border px-5">
-        <span className="flex size-9 items-center justify-center rounded-xl bg-primary/15 text-primary">
-          <ShieldCheck className="size-5" />
-        </span>
-        <div>
-          <p className="font-display text-base font-semibold leading-tight">Control Panel</p>
-          <p className="text-[11px] text-muted-foreground">All client panels</p>
-        </div>
-      </div>
-      <nav className="flex-1 space-y-1 p-3">
+      <Link to="/" onClick={onNavigate} className="flex h-[var(--shell-topbar-height)] items-center gap-3 border-b border-sidebar-border px-5" title={`${BRAND} control panel`}>
+        <BrandLogo className="h-9" />
+      </Link>
+      <p className="px-6 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">Control panel</p>
+      <nav className="flex-1 space-y-0.5 px-3 pb-3">
         {NAV.filter((item) => can(item.need)).map(({ to, label, icon: Icon, end, badge }) => (
           <NavLink
             key={to}
             to={to}
             end={end}
             onClick={onNavigate}
-            className={({ isActive }) => cn("flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-accent hover:text-foreground", isActive && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary")}
+            className={({ isActive }) => cn("group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-sidebar-foreground transition-colors hover:bg-accent hover:text-foreground", isActive && "bg-accent text-foreground [&_svg]:text-foreground")}
           >
             <Icon className="size-4" />
             {label}
             {badge === "alerts" && open.length > 0 && (
-              <span className={cn("ml-auto rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none", critical ? "bg-destructive text-destructive-foreground" : "bg-primary/20 text-primary")}>{open.length}</span>
+              <span className={cn("ml-auto rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none", critical ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground")}>{open.length}</span>
             )}
           </NavLink>
         ))}
@@ -84,10 +80,13 @@ export function Shell() {
         </SheetContent>
       </Sheet>
       <div className="flex min-h-screen flex-col lg:pl-[var(--shell-sidebar-width)]">
-        <header className="sticky top-0 z-30 flex h-[var(--shell-topbar-height)] items-center gap-3 border-b bg-background/80 px-4 backdrop-blur-xl lg:px-8">
+        <header className="sticky top-0 z-30 flex h-[var(--shell-topbar-height)] items-center gap-3 border-b border-sidebar-border bg-card/95 px-4 shadow-[0_4px_12px_-6px_rgba(0,0,0,0.5)] backdrop-blur-xl lg:px-8">
           <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setOpen(true)} aria-label="Open navigation">
             <Menu className="size-5" />
           </Button>
+          <Link to="/" className="lg:hidden" aria-label={BRAND}>
+            <BrandBadge className="size-8" />
+          </Link>
           <div className="ml-auto flex items-center gap-3">
             <div className="text-right leading-tight">
               <p className="text-sm font-semibold">{me?.user?.name}</p>

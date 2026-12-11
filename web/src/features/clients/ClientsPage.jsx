@@ -91,7 +91,7 @@ export default function ClientsPage() {
       cell: (c) => (
         <div className="space-y-1">
           <LevelBadge level={c.status?.level} reachable={c.status?.reachable} />
-          {c.billing_lock && <p className="text-[11px] text-primary">Locked for an unpaid invoice</p>}
+          {c.billing_lock && <p className="text-[11px] text-warning">Locked for an unpaid invoice</p>}
           {c.status?.reachable === false && <p className="max-w-[14rem] truncate text-[11px] text-muted-foreground" title={c.status.error}>{c.status.error}</p>}
         </div>
       ),
@@ -135,7 +135,7 @@ export default function ClientsPage() {
 
       {chosen.length > 0 && can("state.change") && (
         <div className="sticky top-[calc(var(--shell-topbar-height)+8px)] z-20 flex flex-wrap items-center gap-3 rounded-xl border border-primary/40 bg-card/95 p-3 shadow-lg backdrop-blur">
-          <ShieldAlert className="size-4 text-primary" />
+          <ShieldAlert className="size-4 text-warning" />
           <span className="text-sm font-medium">{chosen.length} selected</span>
           <div className="ml-auto flex flex-wrap gap-2">
             <Button size="sm" variant="success" onClick={() => setStateFor({ clients: chosen, level: "active" })}>

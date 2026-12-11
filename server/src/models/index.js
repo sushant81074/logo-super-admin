@@ -40,6 +40,8 @@ const Session = mongoose.model(
       // Signed in with a password only, by someone whose role must use two-step
       // sign-in but has not set it up: this session may only set it up.
       setup_only: { type: Boolean, default: false },
+      // The encrypted channel's key for this sign-in (src/channel.js), sealed under MASTER_KEY.
+      channel_key: String,
       expires_at: { type: Date, required: true, index: { expires: 0 } },
     },
     { timestamps: true },

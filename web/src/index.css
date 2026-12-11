@@ -5,34 +5,39 @@
 @tailwind utilities;
 
 @layer base {
-  /* Dark premium casino theme: deep navy surfaces, gold accent, emerald wins */
+  /* Hyper.EX.69: the stake.com slate look (as measured for the Hyper panels, 8 Dec 2026):
+     page #12171b, panels #191f24, cards and active tabs #222a30, grey buttons #344048,
+     edges #2b343b / #495762, text #abbdcb, headings #f0f2f4, blue #1475e1 (buttons, links),
+     green #00eab7 (money in, live), 12px corners, pill tabs. Sign-in after studio.engine.io. */
   :root {
-    --background: 236 32% 5%;
-    --foreground: 40 25% 94%;
-    --card: 236 28% 8%;
-    --card-foreground: 40 25% 94%;
-    --popover: 236 28% 9%;
-    --popover-foreground: 40 25% 94%;
-    --primary: 34 92% 57%;
-    --primary-foreground: 236 40% 7%;
-    --secondary: 236 22% 13%;
-    --secondary-foreground: 40 25% 94%;
-    --muted: 236 22% 12%;
-    --muted-foreground: 234 14% 62%;
-    --accent: 236 22% 15%;
-    --accent-foreground: 40 25% 96%;
-    --destructive: 0 74% 58%;
+    --background: 207 20% 9%;
+    --foreground: 210 15% 95%;
+    --card: 207 18% 12%;
+    --card-foreground: 210 15% 95%;
+    --popover: 207 18% 12%;
+    --popover-foreground: 210 15% 95%;
+    --primary: 212 84% 48%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 204 16% 24%;
+    --secondary-foreground: 210 15% 95%;
+    --muted: 206 17% 16%;
+    --muted-foreground: 206 24% 73%;
+    --accent: 206 17% 16%;
+    --accent-foreground: 210 15% 95%;
+    --destructive: 348 86% 55%;
     --destructive-foreground: 0 0% 100%;
-    --success: 162 70% 41%;
-    --success-foreground: 0 0% 100%;
-    --border: 236 20% 15%;
-    --input: 236 20% 18%;
-    --ring: 34 92% 57%;
+    --success: 167 100% 46%;
+    --success-foreground: 207 20% 9%;
+    --warning: 40 100% 58%;
+    --warning-foreground: 207 20% 9%;
+    --border: 206 16% 20%;
+    --input: 206 15% 30%;
+    --ring: 212 84% 48%;
     --radius: 0.75rem;
 
-    --sidebar: 236 32% 6.5%;
-    --sidebar-foreground: 234 16% 72%;
-    --sidebar-border: 236 20% 13%;
+    --sidebar: 207 18% 12%;
+    --sidebar-foreground: 206 24% 73%;
+    --sidebar-border: 206 16% 17%;
 
     --shell-sidebar-width: 264px;
     --shell-topbar-height: 68px;
@@ -64,8 +69,9 @@
     @apply rounded-xl border bg-card text-card-foreground shadow-card;
   }
 
+  /* brand text: white fading to the slate text colour */
   .text-gold-gradient {
-    background: linear-gradient(180deg, #fff1d6 0%, #f8bd5c 45%, #d9801f 100%);
+    background: linear-gradient(180deg, #ffffff 0%, #d5dee6 55%, #abbdcb 100%);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -73,8 +79,16 @@
 
   .bg-felt {
     background-image:
-      radial-gradient(1200px 600px at 10% -10%, hsl(34 92% 57% / 0.08), transparent 60%),
-      radial-gradient(900px 500px at 110% 10%, hsl(162 70% 41% / 0.07), transparent 60%);
+      radial-gradient(1200px 600px at 10% -10%, hsl(212 84% 48% / 0.08), transparent 60%),
+      radial-gradient(900px 500px at 110% 10%, hsl(167 100% 46% / 0.05), transparent 60%);
+  }
+
+  /* sign-in backdrop: a faint wall of bunny badges (as studio.engine.io's wall of logos) */
+  .brand-wall {
+    background-color: #0e1215;
+    background-image: url("/brand/wall.svg");
+    background-size: 150px 150px;
+    background-position: center;
   }
 
   .scrollbar-thin {

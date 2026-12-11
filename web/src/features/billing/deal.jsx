@@ -69,7 +69,7 @@ export function DealFields({ value, onChange, sold = false }) {
     if (s && value.our_share === "" && !sold) onChange({ ...value, our_share: s.standard_our_share, basis: value.basis || s.basis });
     if (sold && value.our_share === "") onChange({ ...value, our_share: 0, basis: value.basis || s?.basis || "ggr" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s, sold]);
+  }, [s, sold, value.our_share === ""]);
   const presets = [...new Set([...(s?.share_presets ?? [70, 65]), ...(sold ? [0] : [])])];
   return (
     <div className="space-y-3">
@@ -87,7 +87,7 @@ export function DealFields({ value, onChange, sold = false }) {
           </div>
         </div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Share of">
           <Select value={basis} onValueChange={(v) => set("basis", v)}>
             <SelectTrigger>
@@ -105,7 +105,7 @@ export function DealFields({ value, onChange, sold = false }) {
         <Field label="Minimum per period">
           <Input type="number" min={0} step="0.01" value={num(value.minimum)} onChange={(e) => set("minimum", e.target.value === "" ? 0 : Number(e.target.value))} />
         </Field>
-        <Field label="Fee and minimum are per">
+        <Field label="Fee & minimum per">
           <Select value={value.per} onValueChange={(v) => set("per", v)}>
             <SelectTrigger>
               <SelectValue />
@@ -195,7 +195,7 @@ export function BillingSettingsDialog({ open, onOpenChange }) {
         >
           <fieldset className="space-y-3 rounded-xl border p-4">
             <legend className="px-1 text-sm font-semibold">Standard deal</legend>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Field label="Our share % (theirs is the rest)" hint={`Theirs: ${Math.round((100 - Number(form.standard_our_share || 0)) * 100) / 100}%`}>
                 <Input type="number" min={0} max={100} step="0.5" value={form.standard_our_share} onChange={(e) => set("standard_our_share", Number(e.target.value))} />
               </Field>
@@ -218,7 +218,7 @@ export function BillingSettingsDialog({ open, onOpenChange }) {
 
           <fieldset className="space-y-3 rounded-xl border p-4">
             <legend className="px-1 text-sm font-semibold">Invoicing</legend>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Field label="New clients are invoiced">
                 <Select value={form.cycle} onValueChange={(v) => set("cycle", v)}>
                   <SelectTrigger>
@@ -281,7 +281,7 @@ export function BillingSettingsDialog({ open, onOpenChange }) {
 
           <fieldset className="space-y-3 rounded-xl border p-4">
             <legend className="px-1 text-sm font-semibold">On every invoice</legend>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label="Our company name">
                 <Input value={form.company.name} onChange={(e) => setCo("name", e.target.value)} />
               </Field>

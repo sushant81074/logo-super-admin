@@ -8,6 +8,16 @@ import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/ui/select";
 import { at } from "@/lib/base";
+import CASINO from "./casino-themes.json";
+
+// The casino family (written by updated-frontend/scripts/make-casino-skins.mjs): each client's
+// theme and the layout it is built for. Any casino theme can go on any casino layout.
+const title = (key) => key.charAt(0).toUpperCase() + key.slice(1);
+const CASINO_LAYOUTS = new Set(CASINO.layouts);
+const CASINO_THEMES = Object.entries(CASINO.themes).map(([key, t]) => ({
+  value: key,
+  label: `${title(key)} (casino${t.layout === key ? "" : `, ${title(t.layout)} layout`}, ${t.mode}/${t.mode === "dark" ? "light" : "dark"})`,
+}));
 
 // Theme presets each product's sites know (the panel refuses any other).
 const THEMES = {
@@ -19,6 +29,7 @@ const THEMES = {
     { value: "onexbt", label: "1xbt (navy & green sportsbook, light/dark)" },
     { value: "fairplay", label: "Fairplay (black & orange exchange, dark/light)" },
     { value: "hyper", label: "Hyper.EX.69 (slate & blue casino, dark/light)" },
+    ...CASINO_THEMES,
   ],
   matka: [{ value: "default", label: "Default" }],
 };
@@ -29,7 +40,37 @@ const LAYOUTS = [
   { value: "onex", label: "1xbt (three columns, rounded menu bar)" },
   { value: "fairplay", label: "Fairplay (black bar, tab strip, sports panel)" },
   { value: "hyper", label: "Hyper.EX.69 (folding rail, pill tabs, casino rows)" },
+  ...CASINO.layouts.map((key) => ({ value: key, label: `${title(key)} (casino layout)` })),
 ];
+
+// A casino client's own colours (the brand's `colors`), per mode. Page and Main colour are
+// enough: the sites work out the rest. The others override what they work out.
+const MAIN_COLOURS = [
+  ["page", "Page", "The page background"],
+  ["primary", "Main colour", "Sign up, log in, tabs, highlights"],
+  ["alt", "Second colour", "Promotions and second buttons"],
+];
+const MORE_COLOURS = [
+  ["bar", "Top bar"], ["barFg", "Top bar text"], ["panel", "Panels and menu"], ["head", "Panel heads"], ["cell", "Cards"],
+  ["btn", "Buttons"], ["btnFg", "Button text"], ["edge", "Edges"], ["line", "Lines"], ["text", "Text"], ["heading", "Headings"],
+  ["sub", "Faint text"], ["primaryFg", "Text on main colour"], ["altFg", "Text on second colour"], ["odds", "Odds"],
+  ["back", "Back"], ["lay", "Lay"], ["success", "Success"], ["danger", "Danger"],
+];
+const MODES = ["dark", "light"];
+const HEX = /^#[0-9a-fA-F]{6}$/;
+const colorsOf = (c) => {
+  // Stored as one set for both modes, or { dark, light }.
+  const split = c && (c.dark || c.light);
+  return Object.fromEntries(MODES.map((m) => [m, { ...(split ? c[m] : c) }]));
+};
+const colorsOut = (form) => {
+  const out = {};
+  for (const m of MODES) {
+    const set = Object.fromEntries(Object.entries(form[m]).filter(([, v]) => HEX.test(v ?? "")));
+    if (Object.keys(set).length) out[m] = set;
+  }
+  return Object.keys(out).length ? out : null;
+};
 const LIMITS = { logo: 256 * 1024, favicon: 64 * 1024 };
 const SUPPORT = [
   ["whatsapp", "WhatsApp", "+91 98xxxxxxxx"],
@@ -44,6 +85,7 @@ const fromBrand = (b) => ({
   theme: b?.theme ?? "",
   layout: !b || b.layout_auto ? "auto" : b.layout,
   primary: b?.primary ?? "",
+  colors: colorsOf(b?.colors),
   domain: b?.domain ?? "",
   support: { whatsapp: "", telegram: "", email: "", phone: "", ...Object.fromEntries(Object.entries(b?.support ?? {}).map(([k, v]) => [k, v ?? ""])) },
 });
@@ -98,6 +140,24 @@ function ImageField({ label, hint, current, value, onChange, max }) {
   );
 }
 
+/** One colour: a picker and its #rrggbb, or empty for the theme's own. */
+function ColourField({ label, hint, value, onChange }) {
+  const bad = value && !HEX.test(value);
+  return (
+    <Field label={label} hint={hint} error={bad ? "A colour like #c2410c." : ""}>
+      <div className="flex items-center gap-2">
+        <input type="color" aria-label={label} className="h-9 w-12 shrink-0 cursor-pointer rounded-md border bg-transparent" value={HEX.test(value) ? value : "#000000"} onChange={(e) => onChange(e.target.value)} />
+        <Input className="w-28 font-mono" placeholder="Theme’s" value={value} onChange={(e) => onChange(e.target.value.trim())} />
+        {value && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => onChange("")} aria-label={`${label}: theme’s own`}>
+            <RotateCcw />
+          </Button>
+        )}
+      </div>
+    </Field>
+  );
+}
+
 /** The client's brand: what its sites and admin panel call themselves and how they look. */
 export function BrandTab({ client }) {
   const can = useCan();
@@ -119,6 +179,7 @@ export function BrandTab({ client }) {
   const changes = useMemo(() => {
     const out = {};
     for (const key of ["name", "short_name", "theme", "primary", "domain"]) if (form[key] !== original[key]) out[key] = form[key];
+    if (JSON.stringify(colorsOut(form.colors)) !== JSON.stringify(colorsOut(original.colors))) out.colors = colorsOut(form.colors) ?? "";
     if (form.layout !== original.layout) out.layout = form.layout === "auto" ? "" : form.layout;
     const support = Object.fromEntries(Object.entries(form.support).filter(([k, v]) => v !== original.support[k]));
     if (Object.keys(support).length) out.support = support;
@@ -130,6 +191,10 @@ export function BrandTab({ client }) {
   const save = useAction(() => api.put(`clients/${client.id}/brand`, changes), { invalidate: ["client-brand"], success: "Brand saved. The client’s sites pick it up on their next load." });
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
   const themes = THEMES[client.product] ?? THEMES.games;
+  // Casino colours apply when the site shows a casino layout (chosen, or the theme's own).
+  const shownLayout = form.layout === "auto" ? CASINO.themes[form.theme]?.layout : form.layout;
+  const casino = client.product !== "matka" && CASINO_LAYOUTS.has(shownLayout);
+  const setColour = (mode, key, value) => setForm((f) => ({ ...f, colors: { ...f.colors, [mode]: { ...f.colors[mode], [key]: value } } }));
 
   if (error) return <p className="text-sm text-destructive">{error.message}</p>;
   if (isLoading) return null;
@@ -183,6 +248,7 @@ export function BrandTab({ client }) {
               </Field>
             )}
           </div>
+          {!casino && (
           <Field label="Accent colour" hint="Buttons, links and highlights. Clear it to use the theme’s own.">
             <div className="flex items-center gap-2">
               <input type="color" aria-label="Accent colour" className="h-9 w-12 cursor-pointer rounded-md border bg-transparent" value={form.primary || "#f5a524"} onChange={(e) => set("primary", e.target.value)} />
@@ -194,12 +260,35 @@ export function BrandTab({ client }) {
               )}
             </div>
           </Field>
+          )}
           <Field label="Site address" hint="e.g. https://client.com">
             <Input value={form.domain} onChange={(e) => set("domain", e.target.value)} placeholder="https://" />
           </Field>
         </fieldset>
       </Panel>
       <div className="space-y-4">
+        {casino && (
+          <Panel title="Casino colours" description="The client’s own colours over the theme’s. Page and Main colour are enough; the site works out the rest. Empty = the theme’s own.">
+            <fieldset disabled={!operate} className="grid gap-6 sm:grid-cols-2">
+              {MODES.map((mode) => (
+                <div key={mode} className="min-w-0 space-y-3">
+                  <h3 className="text-sm font-semibold capitalize">{mode} mode</h3>
+                  {MAIN_COLOURS.map(([key, label, hint]) => (
+                    <ColourField key={key} label={label} hint={hint} value={form.colors[mode][key] ?? ""} onChange={(v) => setColour(mode, key, v)} />
+                  ))}
+                  <details className="group">
+                    <summary className="cursor-pointer text-xs text-muted-foreground">More colours</summary>
+                    <div className="mt-3 space-y-3">
+                      {MORE_COLOURS.map(([key, label]) => (
+                        <ColourField key={key} label={label} value={form.colors[mode][key] ?? ""} onChange={(v) => setColour(mode, key, v)} />
+                      ))}
+                    </div>
+                  </details>
+                </div>
+              ))}
+            </fieldset>
+          </Panel>
+        )}
         <Panel title="Logo and icon">
           <fieldset disabled={!operate} className="space-y-4">
             <ImageField label="Logo" hint="PNG, WebP, JPEG or SVG, up to 256 KB. A wide logo on a transparent background works best." current={absolute(brand?.logo_url)} value={images.logo} onChange={(v) => setImages((i) => ({ ...i, logo: v }))} max={LIMITS.logo} />

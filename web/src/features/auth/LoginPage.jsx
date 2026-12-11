@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { ShieldCheck } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/api/client";
 import { Field } from "@/shared/page";
+import { BrandBadge } from "@/ui/brand";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 
@@ -45,14 +45,17 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <form onSubmit={submit} className="surface-panel w-full max-w-sm space-y-5 p-7">
-        <div className="space-y-2 text-center">
-          <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-            <ShieldCheck className="size-6" />
-          </span>
-          <h1 className="text-xl font-semibold">Control Panel</h1>
-          <p className="text-sm text-muted-foreground">Every client panel, in one place.</p>
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden p-4">
+      {/* a faint wall of our badge behind the card, darker towards the middle */}
+      <div aria-hidden className="brand-wall absolute inset-0 opacity-[0.07]" />
+      <div aria-hidden className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(14,18,21,0.92)_0%,rgba(14,18,21,0.55)_55%,rgba(14,18,21,0.2)_100%)]" />
+      <form onSubmit={submit} className="relative w-full max-w-[440px] space-y-5 rounded-[18px] border border-border/60 bg-card p-7 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.8)] sm:p-8">
+        <div className="space-y-3 text-center">
+          <BrandBadge className="mx-auto h-24 w-24" />
+          <div>
+            <h1 className="text-[22px] font-bold tracking-[-0.02em]">Super admin panel</h1>
+            <p className="mt-1 text-[15px] text-muted-foreground">The control panel for every client panel.</p>
+          </div>
         </div>
         {ticket ? (
           <>
@@ -83,7 +86,7 @@ export default function LoginPage() {
             <Field label="Password" error={error}>
               <Input type="password" autoComplete="current-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
             </Field>
-            <Button type="submit" className="w-full" loading={busy}>
+            <Button type="submit" size="lg" className="w-full" loading={busy}>
               Sign in
             </Button>
           </>

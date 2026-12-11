@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { useInvoice } from "@/api/hooks";
 import { formatDate } from "@/lib/format";
 import { formatINR } from "@/lib/utils";
+import { BrandLogo } from "@/ui/brand";
 import { Button } from "@/ui/button";
 
 import { InvoiceStatus } from "./parts";
@@ -34,6 +35,8 @@ export default function InvoicePage() {
       <article className="mx-auto max-w-3xl space-y-8 rounded-2xl border bg-card p-10 text-sm text-card-foreground shadow-sm print:max-w-none print:rounded-none print:border-0 print:bg-white print:text-black print:shadow-none">
         <header className="flex flex-wrap items-start justify-between gap-6">
           <div className="space-y-1">
+            <BrandLogo className="mb-3 h-11 print:hidden" />
+            <BrandLogo light className="mb-3 hidden h-11 print:block" />
             <p className="text-xl font-semibold">{co.name || "Invoice"}</p>
             {co.address && <p className="whitespace-pre-line text-muted-foreground print:text-black">{co.address}</p>}
             <p className="text-muted-foreground print:text-black">{[co.email, co.phone].filter(Boolean).join(" · ")}</p>
