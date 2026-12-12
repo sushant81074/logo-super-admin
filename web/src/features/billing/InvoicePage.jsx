@@ -57,7 +57,7 @@ export default function InvoicePage() {
             <p className="text-xs uppercase tracking-wider text-muted-foreground print:text-black">Billed to</p>
             <p className="font-semibold">{client?.name}</p>
             <p>{[client?.contact?.name, client?.contact?.phone, client?.contact?.email].filter(Boolean).join(" · ")}</p>
-            {client?.domains?.player && <p>{client.domains.player.replace(/^https?:\/\//, "").replace(/\/$/, "")}</p>}
+            {client?.sites?.length ? <p>{client.sites.map((s) => s.domain).join(" · ")}</p> : client?.domains?.player && <p>{client.domains.player.replace(/^https?:\/\//, "").replace(/\/$/, "")}</p>}
           </div>
           <div className="space-y-1 sm:text-right">
             <p className="text-xs uppercase tracking-wider text-muted-foreground print:text-black">For</p>

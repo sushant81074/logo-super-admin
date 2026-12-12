@@ -334,6 +334,8 @@ describe("control panel", () => {
     const { Client, Player } = require("../src/models");
     const made = [];
     for (let i = 0; i < 3; i += 1) made.push((await panelApp.makeUser(300 + i)).user);
+    // A multi-panel client's player carries the site they joined on.
+    await panelApp.model("user.model").updateOne({ _id: made[0]._id }, { $set: { site: "reddyanna" } });
     let r = await call("POST", "/api/players/sync", { cookie: owner, body: { client: client.id } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.data.results[0].ok, true, JSON.stringify(r.body));
@@ -345,6 +347,9 @@ describe("control panel", () => {
     assert.equal(copy.client.name, "Acme");
     assert.equal(copy.balance, 300);
     assert.equal(copy.password, undefined);
+    assert.equal(copy.site, "reddyanna");
+    assert.equal((await Player.findOne({ panel_id: String(made[1]._id) })).site, null, "no site on a single-site player");
+    assert.equal((await call("GET", `/api/players?client=${client.id}&site=reddyanna`, { cookie: owner })).body.data.players.length, 1);
 
     // The next read picks up what changed since (and re-reads the last couple of minutes); a balance change comes through.
     await panelApp.model("user.model").updateOne({ _id: made[1]._id }, { $inc: { wallet_balance: 50 } });

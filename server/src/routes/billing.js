@@ -177,7 +177,7 @@ const loadInvoice = async (req, res, next) => {
 
 // One invoice with what its printed copy needs: the client and our own details.
 router.get("/invoices/:id", allow("billing.read"), loadInvoice, async (req, res) => {
-  const [client, settings, payments] = await Promise.all([Client.findById(req.invoice.client).select("name code product model contact domains plan contract").lean(), deals.billingSettings(), Payment.find({ invoice: req.invoice._id }).sort({ received_at: 1 }).lean()]);
+  const [client, settings, payments] = await Promise.all([Client.findById(req.invoice.client).select("name code product model contact domains sites plan contract").lean(), deals.billingSettings(), Payment.find({ invoice: req.invoice._id }).sort({ received_at: 1 }).lean()]);
   res.json({ status: true, data: { invoice: invoiceView(req.invoice.toObject(), new Map([[String(client?._id), client]])), client, payments, from: { company: settings.company, payment_details: settings.payment_details, invoice_note: settings.invoice_note } } });
 });
 

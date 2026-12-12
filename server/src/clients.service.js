@@ -1,4 +1,4 @@
-const { Audit, Client } = require("./models");
+const { Audit, Client, HOSTNAME, SITE_KEY } = require("./models");
 const { encrypt, newPlatformKey } = require("./crypto");
 const panel = require("./panel");
 
@@ -24,6 +24,48 @@ const checkApiBase = (value) => {
   const base = String(value ?? "").trim().replace(/\/+$/, "") || "/api/v1";
   if (!/^(\/[A-Za-z0-9._-]+)+$/.test(base)) return { error: "API path must look like /api/v1 (letters, digits, dots, dashes; no query)." };
   return { base };
+};
+
+const MAX_SITES = 20;
+// A site's name: short plain text (letters, digits, spaces and a little punctuation).
+const SITE_NAME = /^[\p{L}\p{N}][\p{L}\p{N} .,'&()+_-]{0,59}$/u;
+
+/** A site's domain as a bare host: https://www.Site.club/ → www.site.club. */
+const hostOf = (value) =>
+  String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/+$/, "");
+
+/**
+ * A multi-panel client's player sites, from a list of { key, name, domain } or the panel's
+ * SITES text ("key:domain:Name,..."). Returns { sites } (empty for a single-site client) or { error }.
+ */
+const checkSites = (value) => {
+  if (value === null || value === undefined || value === "") return { sites: [] };
+  const list = typeof value === "string"
+    ? value.split(",").map((pair) => pair.trim()).filter(Boolean).map((pair) => {
+        const [key, domain, ...name] = pair.split(":");
+        return { key, domain, name: name.join(":") };
+      })
+    : value;
+  if (!Array.isArray(list)) return { error: "sites must be a list of { key, name, domain }." };
+  if (list.length > MAX_SITES) return { error: `At most ${MAX_SITES} sites.` };
+  const sites = [];
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") return { error: "Each site needs a key, a name and a domain." };
+    const key = String(raw.key ?? "").trim().toLowerCase();
+    const domain = hostOf(raw.domain);
+    const name = String(raw.name ?? "").trim().replace(/\s+/g, " ") || domain;
+    if (!SITE_KEY.test(key)) return { error: `Site key "${key}": 2-30 lowercase letters, digits or dashes (as in the panel's SITES).` };
+    if (!HOSTNAME.test(domain)) return { error: `Site ${key}: the domain must be a host name such as site.com (no path or port).` };
+    if (!SITE_NAME.test(name)) return { error: `Site ${key}: the name must be 1-60 letters, digits, spaces or simple punctuation.` };
+    if (sites.some((s) => s.key === key)) return { error: `Site key ${key} is listed twice.` };
+    if (sites.some((s) => s.domain === domain)) return { error: `The domain ${domain} is listed twice.` };
+    sites.push({ key, name, domain });
+  }
+  return { sites };
 };
 
 /** Every client that is not archived (or the listed ids / codes). */
@@ -62,4 +104,4 @@ const view = (c, extra = {}) => {
   return { ...rest, id: String(o._id), ...extra };
 };
 
-module.exports = { LEVELS, CODE, checkApiUrl, checkApiBase, pick, fresh, envFor, setLevel, view };
+module.exports = { LEVELS, CODE, checkApiUrl, checkApiBase, checkSites, pick, fresh, envFor, setLevel, view };

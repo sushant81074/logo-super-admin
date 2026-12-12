@@ -19,6 +19,7 @@ import { DealText, StageBadge, dayLabel } from "@/features/billing/deal";
 import { cn } from "@/lib/utils";
 
 import { ClientDialog, KeyDialog, StateDialog } from "./dialogs";
+import { sitesLabel } from "./sites";
 
 const PRODUCTS = [
   ["all", "All panels"],
@@ -39,7 +40,7 @@ export default function ClientsPage() {
   const [stateFor, setStateFor] = useState(null);
   const [checking, setChecking] = useState(false);
 
-  const shown = clients.filter((c) => (product === "all" || (c.product ?? "games") === product) && `${c.name} ${c.code} ${c.domains?.player ?? ""} ${c.contact?.name ?? ""}`.toLowerCase().includes(search.toLowerCase()));
+  const shown = clients.filter((c) => (product === "all" || (c.product ?? "games") === product) && `${c.name} ${c.code} ${c.domains?.player ?? ""} ${(c.sites ?? []).map((s) => `${s.name} ${s.domain}`).join(" ")} ${c.contact?.name ?? ""}`.toLowerCase().includes(search.toLowerCase()));
   const count = (p) => (p === "all" ? clients.length : clients.filter((c) => (c.product ?? "games") === p).length);
   const chosen = clients.filter((c) => selected.has(c.id));
   const toggle = (id) =>
@@ -78,7 +79,12 @@ export default function ClientsPage() {
         <div className="min-w-0">
           <p className="truncate font-medium">{c.name}</p>
           <p className="truncate text-xs text-muted-foreground">
-            {c.code} · {c.domains?.player || c.api_url}
+            {c.code} ·{" "}
+            {c.sites?.length ? (
+              <span title={c.sites.map((s) => `${s.name}: https://${s.domain}`).join("\n")}>{sitesLabel(c.sites.length)}</span>
+            ) : (
+              c.domains?.player || c.api_url
+            )}
           </p>
         </div>
       ),

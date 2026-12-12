@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 import { at } from "@/lib/base";
+import { SiteLink, siteOf } from "@/features/clients/sites";
 
 const STATUS = {
   active: ["Active", "success"],
@@ -59,6 +60,13 @@ const ClientCell = ({ client }) =>
   ) : (
     "—"
   );
+
+/** The player site a player joined on (multi-panel clients), linked; its key if the client no longer lists it. */
+const SiteCell = ({ player }) => {
+  if (!player.site) return <span className="text-xs text-muted-foreground">—</span>;
+  const site = siteOf(player.client, player.site);
+  return site ? <SiteLink site={site} className="text-xs" /> : <span className="font-mono text-xs">{player.site}</span>;
+};
 
 // ---- One player ----
 
@@ -201,6 +209,11 @@ function PlayerSheet({ id, onOpenChange }) {
               </p>
             )}
             <div className="divide-y rounded-lg border px-4">
+              {p.site && (
+                <Row label="Site">
+                  <SiteCell player={p} />
+                </Row>
+              )}
               <Row label="Phone">{phone(p)}</Row>
               <Row label="Email">{p.email}</Row>
               <Row label="Balance">{formatINR(p.balance)}</Row>
@@ -258,7 +271,7 @@ function PlayerSheet({ id, onOpenChange }) {
 function AllPlayers({ onOpen }) {
   const can = useCan();
   const { data: clients } = useClients();
-  const [filter, setFilter] = useState({ q: "", client: "", status: "" });
+  const [filter, setFilter] = useState({ q: "", client: "", site: "", status: "" });
   const [typed, setTyped] = useState("");
   const [page, setPage] = useState(1);
   const query = { ...Object.fromEntries(Object.entries(filter).filter(([, v]) => v)), page, limit: 50 };
@@ -267,6 +280,9 @@ function AllPlayers({ onOpen }) {
     setFilter((f) => ({ ...f, ...changes }));
     setPage(1);
   };
+  // A multi-panel client's sites: filter by one, and a Site column while any are shown.
+  const sites = (clients ?? []).find((c) => c.id === filter.client)?.sites ?? [];
+  const withSites = sites.length > 0 || (!filter.client && (clients ?? []).some((c) => c.sites?.length)) || (data?.players ?? []).some((p) => p.site);
   const exportUrl = at(`api/players/export.csv?${new URLSearchParams(Object.fromEntries(Object.entries(filter).filter(([, v]) => v)))}`);
   return (
     <div className="space-y-4">
@@ -283,7 +299,7 @@ function AllPlayers({ onOpen }) {
             <Search /> Search
           </Button>
         </form>
-        <Select value={filter.client || "all"} onValueChange={(v) => set({ client: v === "all" ? "" : v })}>
+        <Select value={filter.client || "all"} onValueChange={(v) => set({ client: v === "all" ? "" : v, site: "" })}>
           <SelectTrigger className="h-9 w-52">
             <SelectValue />
           </SelectTrigger>
@@ -297,6 +313,22 @@ function AllPlayers({ onOpen }) {
             ))}
           </SelectContent>
         </Select>
+        {sites.length > 0 && (
+          <Select value={filter.site || "all"} onValueChange={(v) => set({ site: v === "all" ? "" : v })}>
+            <SelectTrigger className="h-9 w-44">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All sites</SelectItem>
+              {sites.map((x) => (
+                <SelectItem key={x.key} value={x.key}>
+                  {x.name}
+                </SelectItem>
+              ))}
+              <SelectItem value="none">No site</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
         <Select value={filter.status || "all"} onValueChange={(v) => set({ status: v === "all" ? "" : v })}>
           <SelectTrigger className="h-9 w-36">
             <SelectValue />
@@ -339,6 +371,7 @@ function AllPlayers({ onOpen }) {
               ),
             },
             { key: "client", header: "Client", cell: (p) => <ClientCell client={p.client} /> },
+            ...(withSites ? [{ key: "site", header: "Site", cell: (p) => <SiteCell player={p} /> }] : []),
             { key: "balance", header: "Balance", className: "text-right", cell: (p) => formatINR(p.balance) },
             { key: "status", header: "Status", cell: (p) => <StatusBadge status={p.status} /> },
             { key: "joined", header: "Joined", cell: (p) => <span className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(p.joined_at)}</span> },

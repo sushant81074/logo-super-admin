@@ -22,6 +22,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 
 import { BrandTab } from "./BrandTab";
 import { ClientDialog, KeyDialog, StateDialog } from "./dialogs";
+import { SiteLinks, sitesLabel } from "./sites";
 
 function Business({ client }) {
   const [range, picker] = useRange("30d");
@@ -430,7 +431,7 @@ function Settings({ client }) {
       >
         {row("Code", <span className="font-mono">{client.code}</span>)}
         {row("Panel API", client.api_url)}
-        {row("Player site", client.domains?.player)}
+        {client.sites?.length ? row(sitesLabel(client.sites.length), <SiteLinks sites={client.sites} className="text-right" />) : row("Player site", client.domains?.player)}
         {row("Admin site", client.domains?.admin)}
         {row("Contact", [client.contact?.name, client.contact?.email, client.contact?.phone].filter(Boolean).join(" · "))}
         {row("Notes", client.notes)}
@@ -482,13 +483,13 @@ export default function ClientPage() {
             {client.name} <ProductBadge product={client.product} /> <ModelBadge model={client.model} /> <LevelBadge level={live?.level ?? client.status?.level} reachable={info ? true : client.status?.reachable} />
           </span>
         }
-        description={live && live.level !== "active" ? `${LEVELS[live.level]?.label} since ${formatDateTime(live.since)} by ${live.by}: “${live.reason}”` : client.domains?.player || client.api_url}
+        description={live && live.level !== "active" ? `${LEVELS[live.level]?.label} since ${formatDateTime(live.since)} by ${live.by}: “${live.reason}”` : client.sites?.length ? `Multi-panel: ${sitesLabel(client.sites.length)} on one backend and admin panel` : client.domains?.player || client.api_url}
         actions={
           <>
             <Button variant="outline" onClick={() => recheck()} loading={checking}>
               <Activity /> Check
             </Button>
-            {client.domains?.player && (
+            {!client.sites?.length && client.domains?.player && (
               <Button variant="outline" asChild>
                 <a href={client.domains.player} target="_blank" rel="noreferrer">
                   <ExternalLink /> Site
@@ -519,6 +520,11 @@ export default function ClientPage() {
           </span>
           <span>Database {info.db ? "ok" : "down"}</span>
         </div>
+      )}
+      {client.sites?.length > 0 && (
+        <Panel title="Sites" description="Player sites this client's panel serves (one backend, one admin panel). Players are tagged with the site they joined on.">
+          <SiteLinks sites={client.sites} inline />
+        </Panel>
       )}
       {client.billing_lock && (
         <div className="rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm">Locked automatically on {formatDateTime(client.billing_lock.at)} for an overdue invoice. Recording the payment reopens it.</div>

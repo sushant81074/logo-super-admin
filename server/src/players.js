@@ -1,6 +1,6 @@
 const crypto = require("crypto");
 
-const { Client, GlobalBan, Player } = require("./models");
+const { Client, GlobalBan, Player, SITE_KEY } = require("./models");
 const panel = require("./panel");
 
 // The provider's own copy of every client's players.
@@ -57,6 +57,8 @@ const fromFeed = (client, p) => ({
   username: p.username ?? null,
   referral_code: p.referral_code ?? null,
   referred_by: p.referred_by ?? null,
+  // The site they joined on, from a multi-panel client's panel (older panels don't send it).
+  site: typeof p.site === "string" && SITE_KEY.test(p.site) ? p.site : null,
   balance: Number(p.balance) || 0,
   bonus_balance: Number(p.bonus_balance) || 0,
   status: ["active", "banned", "disabled", "deleted"].includes(p.status) ? p.status : "active",

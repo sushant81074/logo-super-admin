@@ -14,6 +14,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/ui/textarea";
 import { BLANK_DEAL, DealFields, DealText, STAGES } from "@/features/billing/deal";
 
+import { SitesEditor, cleanSites } from "./sites";
+
 const BLANK = {
   code: "",
   name: "",
@@ -22,6 +24,7 @@ const BLANK = {
   api_url: "https://",
   api_base: "/api/v1",
   domains: { player: "", admin: "" },
+  sites: [],
   contact: { name: "", email: "", phone: "" },
   contract: { stage: "onboarding", provided_on: "", live_on: "", billing_from: "", ends_on: "", reference: "", manager: "", sale_price: 0, setup_fee: 0 },
   plan: { currency: "INR", cycle: "weekly", due_days: 7, grace_days: 3, overdue_action: "admin_locked" },
@@ -72,7 +75,7 @@ export function ClientDialog({ open, onOpenChange, client, onCreated, product = 
     // A new client starts on the standard invoicing terms.
     const plan = std ? { ...BLANK.plan, cycle: std.cycle, due_days: std.due_days, grace_days: std.grace_days, overdue_action: std.overdue_action } : BLANK.plan;
     const blank = { ...BLANK, product, api_base: "/api/v1", plan };
-    setForm(client ? { ...blank, ...client, api_base: client.api_base || "/api/v1", domains: { ...BLANK.domains, ...client.domains }, contact: { ...BLANK.contact, ...client.contact }, contract: { ...BLANK.contract, ...Object.fromEntries(Object.entries(client.contract ?? {}).map(([k, v]) => [k, v ?? ""])) }, plan: { ...BLANK.plan, ...client.plan } } : blank);
+    setForm(client ? { ...blank, ...client, api_base: client.api_base || "/api/v1", domains: { ...BLANK.domains, ...client.domains }, sites: (client.sites ?? []).map((x) => ({ key: x.key, name: x.name, domain: x.domain })), contact: { ...BLANK.contact, ...client.contact }, contract: { ...BLANK.contract, ...Object.fromEntries(Object.entries(client.contract ?? {}).map(([k, v]) => [k, v ?? ""])) }, plan: { ...BLANK.plan, ...client.plan } } : blank);
     setDeal(BLANK_DEAL);
     setTried(false);
   }, [open, client, product, std]);
@@ -85,7 +88,7 @@ export function ClientDialog({ open, onOpenChange, client, onCreated, product = 
   const save = useAction(
     () => {
       const plan = { cycle: form.plan.cycle, due_days: form.plan.due_days, grace_days: form.plan.grace_days, overdue_action: form.plan.overdue_action };
-      const body = { name: form.name, model: form.model, product: form.product, api_url: form.api_url, api_base: form.api_base, domains: form.domains, contact: form.contact, contract: form.contract, plan, notes: form.notes, tags: form.tags };
+      const body = { name: form.name, model: form.model, product: form.product, api_url: form.api_url, api_base: form.api_base, domains: form.domains, sites: cleanSites(form.sites), contact: form.contact, contract: form.contract, plan, notes: form.notes, tags: form.tags };
       return client ? api.patch(`clients/${client.id}`, body) : api.post("clients", { ...body, code: form.code, term: deal });
     },
     {
@@ -152,13 +155,19 @@ export function ClientDialog({ open, onOpenChange, client, onCreated, product = 
             <Field label="API path" hint="/api/v1 normally; another when it is served under a path (e.g. /matka-api/v1)">
               <Input value={form.api_base} onChange={(e) => set("api_base", e.target.value)} placeholder="/api/v1" />
             </Field>
-            <Field label="Player site">
+            <Field label="Player site" hint={form.sites.length ? "Optional for a multi-panel client: its sites are listed below." : undefined}>
               <Input value={form.domains.player} onChange={(e) => set("domains.player", e.target.value)} placeholder="https://client.com" />
             </Field>
             <Field label="Admin site">
               <Input value={form.domains.admin} onChange={(e) => set("domains.admin", e.target.value)} placeholder="https://admin.client.com" />
             </Field>
           </div>
+
+          <fieldset className="min-w-0 space-y-3 rounded-xl border p-3 sm:p-4">
+            <legend className="px-1 text-sm font-semibold">Player sites (multi-panel)</legend>
+            <p className="text-xs text-muted-foreground">Only when this one backend and admin panel serve several player sites. Use the same keys and domains as the panel's SITES; leave empty for a single site.</p>
+            <SitesEditor value={form.sites} onChange={(sites) => set("sites", sites)} />
+          </fieldset>
 
           <fieldset className="min-w-0 space-y-3 rounded-xl border p-3 sm:p-4">
             <legend className="px-1 text-sm font-semibold">Contract</legend>

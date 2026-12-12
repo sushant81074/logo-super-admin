@@ -1,7 +1,7 @@
 const express = require("express");
 
 const { allow, audit, can } = require("../auth");
-const { Client, GlobalBan, Player } = require("../models");
+const { Client, GlobalBan, Player, SITE_KEY } = require("../models");
 const panel = require("../panel");
 const players = require("../players");
 
@@ -12,7 +12,7 @@ const router = express.Router();
 const ID = /^[a-f0-9]{24}$/;
 const escape = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const clientRef = (c) => (c ? { id: String(c._id ?? c), name: c.name ?? "", code: c.code ?? "", product: c.product ?? "games", archived: Boolean(c.archived), level: c.status?.level ?? "unknown" } : null);
+const clientRef = (c) => (c ? { id: String(c._id ?? c), name: c.name ?? "", code: c.code ?? "", product: c.product ?? "games", archived: Boolean(c.archived), level: c.status?.level ?? "unknown", sites: c.sites ?? [] } : null);
 
 // Roles that can't act on players (finance, viewer) see contact details
 // masked, and no KYC or panel extras.
@@ -36,6 +36,7 @@ const view = (p, { full = false, kyc = full } = {}) => ({
   username: p.username,
   referral_code: p.referral_code,
   referred_by: p.referred_by,
+  site: p.site ?? null,
   balance: p.balance,
   bonus_balance: p.bonus_balance,
   status: p.status,
@@ -68,6 +69,9 @@ const listFilter = (query) => {
   const filter = searchFilter(query.q);
   if (ID.test(String(query.client ?? ""))) filter.client = query.client;
   if (["active", "banned", "disabled", "deleted"].includes(query.status)) filter.status = query.status;
+  // A multi-panel client's site (its key), or "none" for players with no site.
+  if (query.site === "none") filter.site = null;
+  else if (SITE_KEY.test(String(query.site ?? ""))) filter.site = query.site;
   return filter;
 };
 
@@ -76,7 +80,7 @@ router.get("/players", allow("panel.read"), async (req, res) => {
   const page = Math.max(Number(req.query.page) || 1, 1);
   const filter = listFilter(req.query);
   const [rows, total] = await Promise.all([
-    Player.find(filter).populate("client", "name code product archived status.level").sort({ joined_at: -1, _id: -1 }).skip((page - 1) * limit).limit(limit + 1).lean(),
+    Player.find(filter).populate("client", "name code product archived status.level sites").sort({ joined_at: -1, _id: -1 }).skip((page - 1) * limit).limit(limit + 1).lean(),
     Object.keys(filter).length ? Player.countDocuments(filter) : Player.estimatedDocumentCount(),
   ]);
   res.json({ status: true, data: { players: rows.slice(0, limit).map((p) => view(p, { full: fullFor(req) })), page, has_next: rows.length > limit, total } });
@@ -86,7 +90,7 @@ router.get("/players", allow("panel.read"), async (req, res) => {
 router.get("/players/summary", allow("panel.read"), async (req, res) => {
   const [counts, clients, dupes, bans] = await Promise.all([
     Player.aggregate([{ $group: { _id: { client: "$client", status: "$status" }, n: { $sum: 1 }, balance: { $sum: "$balance" } } }]),
-    Client.find({}).select("name code product archived status.level player_sync").sort({ name: 1 }).lean(),
+    Client.find({}).select("name code product archived status.level sites player_sync").sort({ name: 1 }).lean(),
     Player.aggregate([{ $match: { mobile: { $ne: null } } }, { $group: { _id: "$mobile", clients: { $addToSet: "$client" } } }, { $match: { "clients.1": { $exists: true } } }, { $count: "n" }]),
     GlobalBan.countDocuments(),
   ]);
@@ -116,7 +120,7 @@ router.get("/players/duplicates", allow("panel.read"), async (req, res) => {
     { $sort: { _id: 1 } },
     { $limit: 300 },
   ]);
-  const rows = await Player.find({ _id: { $in: groups.flatMap((g) => g.ids) } }).populate("client", "name code product archived status.level").lean();
+  const rows = await Player.find({ _id: { $in: groups.flatMap((g) => g.ids) } }).populate("client", "name code product archived status.level sites").lean();
   const banned = new Set((await GlobalBan.find({ kind, value: { $in: groups.map((g) => g._id) } }).lean()).map((b) => b.value));
   res.json({
     status: true,
@@ -143,11 +147,11 @@ router.get("/players/export.csv", allow("clients.manage"), async (req, res) => {
   };
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="players-${new Date().toISOString().slice(0, 10)}.csv"`);
-  res.write("client,client_code,panel_id,name,dial_code,mobile,email,status,ban_reason,balance,bonus_balance,verified,referral_code,referred_by,joined_at,changed_at,synced_at\n");
+  res.write("client,client_code,site,panel_id,name,dial_code,mobile,email,status,ban_reason,balance,bonus_balance,verified,referral_code,referred_by,joined_at,changed_at,synced_at\n");
   const cursor = Player.find(filter).populate("client", "name code").sort({ client: 1, joined_at: 1 }).lean().cursor();
   for await (const p of cursor) {
     res.write(
-      [p.client?.name, p.client?.code, p.panel_id, p.name, p.dial_code, p.mobile, p.email, p.status, p.ban?.reason, p.balance, p.bonus_balance, p.verified, p.referral_code, p.referred_by, p.joined_at, p.changed_at, p.synced_at].map(cell).join(",") + "\n",
+      [p.client?.name, p.client?.code, p.site, p.panel_id, p.name, p.dial_code, p.mobile, p.email, p.status, p.ban?.reason, p.balance, p.bonus_balance, p.verified, p.referral_code, p.referred_by, p.joined_at, p.changed_at, p.synced_at].map(cell).join(",") + "\n",
     );
   }
   audit(req, "players.export", { detail: { filter: req.query } });
@@ -156,11 +160,11 @@ router.get("/players/export.csv", allow("clients.manage"), async (req, res) => {
 
 router.get("/players/:id", allow("panel.read"), async (req, res) => {
   if (!ID.test(req.params.id)) return res.status(404).json({ status: false, message: "Unknown player." });
-  const p = await Player.findById(req.params.id).populate("client", "name code product archived status.level").lean();
+  const p = await Player.findById(req.params.id).populate("client", "name code product archived status.level sites").lean();
   if (!p) return res.status(404).json({ status: false, message: "Unknown player." });
   const or = [p.mobile && { mobile: p.mobile }, p.email && { email: p.email }].filter(Boolean);
   const [others, bans] = await Promise.all([
-    or.length ? Player.find({ _id: { $ne: p._id }, $or: or }).populate("client", "name code product archived status.level").limit(50).lean() : [],
+    or.length ? Player.find({ _id: { $ne: p._id }, $or: or }).populate("client", "name code product archived status.level sites").limit(50).lean() : [],
     or.length ? GlobalBan.find({ $or: [p.mobile && { kind: "mobile", value: p.mobile }, p.email && { kind: "email", value: p.email }].filter(Boolean) }).lean() : [],
   ]);
   res.json({ status: true, data: { player: view(p, { full: fullFor(req) }), others: others.map((o) => view(o, { full: fullFor(req) })), global_bans: bans.map((b) => banView(b, fullFor(req))) } });
@@ -178,7 +182,7 @@ const onPanel = (action) => async (req, res) => {
   audit(req, `player.${action}`, { client: client._id, detail: { player: p.panel_id, name: p.name, mobile: p.mobile, ok: r.ok, ...(action === "ban" ? { reason: body.reason, hours: body.hours } : {}), error: r.ok ? undefined : r.error } });
   if (!r.ok) return res.status(panel.relayStatus(r.status)).json({ status: false, code: r.data?.code, message: r.error });
   await players.keep(client, r.data.data?.player);
-  const fresh = await Player.findById(p._id).populate("client", "name code product archived status.level").lean();
+  const fresh = await Player.findById(p._id).populate("client", "name code product archived status.level sites").lean();
   res.json({ status: true, message: action === "ban" ? "Banned on the client's panel." : "Ban lifted.", data: view(fresh, { full: true }) });
 };
 router.post("/players/:id/ban", allow("panel.operate"), onPanel("ban"));

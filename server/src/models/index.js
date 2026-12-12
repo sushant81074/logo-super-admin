@@ -64,6 +64,20 @@ const PendingLogin = mongoose.model(
 
 // ---- Clients (each one a panel: its own backend, player site and admin panel) ----
 
+// A multi-panel client serves several player sites from one backend and one admin panel (the
+// panel's SITES env: key:domain:Name). A site key as the panel tags its players with, and a
+// bare host name (no scheme, port or path).
+const SITE_KEY = /^[a-z0-9-]{2,30}$/;
+const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+const siteSchema = new Schema(
+  {
+    key: { type: String, required: true, match: SITE_KEY },
+    name: { type: String, required: true, maxlength: 60 },
+    domain: { type: String, required: true, lowercase: true, trim: true, match: HOSTNAME },
+  },
+  { _id: false },
+);
+
 const Client = mongoose.model(
   "Client",
   new Schema(
@@ -84,6 +98,8 @@ const Client = mongoose.model(
       // served under one (e.g. /matka-api/v1 when several panels share one host).
       api_base: { type: String, default: "/api/v1" },
       domains: { player: { type: String, default: "" }, admin: { type: String, default: "" } },
+      // Its player sites when it is a multi-panel client (empty for a single-site one).
+      sites: { type: [siteSchema], default: [] },
       // The panel's PLATFORM_KEY, encrypted with MASTER_KEY.
       key_enc: { type: String, required: true },
       key_rotated_at: { type: Date, default: null },
@@ -310,6 +326,8 @@ const playerSchema = new Schema(
     username: { type: String, default: null },
     referral_code: { type: String, default: null },
     referred_by: { type: String, default: null },
+    // The player site they joined on (a multi-panel client's site key), else null.
+    site: { type: String, default: null },
     balance: { type: Number, default: 0 },
     bonus_balance: { type: Number, default: 0 },
     status: { type: String, default: "active" },
@@ -330,6 +348,7 @@ playerSchema.index({ client: 1, panel_id: 1 }, { unique: true });
 playerSchema.index({ mobile: 1 });
 playerSchema.index({ email: 1 });
 playerSchema.index({ client: 1, status: 1, joined_at: -1 });
+playerSchema.index({ client: 1, site: 1, joined_at: -1 });
 playerSchema.index({ joined_at: -1 });
 const Player = mongoose.model("Player", playerSchema);
 
@@ -347,4 +366,4 @@ const GlobalBan = mongoose.model(
   ).index({ kind: 1, value: 1 }, { unique: true }),
 );
 
-module.exports = { User, Session, PendingLogin, Client, Term, Setting, BillingRun, Invoice, Payment, Counter, Audit, Alert, Player, GlobalBan, nextSeq, ROLES };
+module.exports = { SITE_KEY, HOSTNAME, User, Session, PendingLogin, Client, Term, Setting, BillingRun, Invoice, Payment, Counter, Audit, Alert, Player, GlobalBan, nextSeq, ROLES };

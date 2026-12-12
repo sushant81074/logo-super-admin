@@ -76,6 +76,8 @@ router.post("/clients", allow("clients.manage"), async (req, res) => {
   if (api.error) return bad(res, api.error);
   const base = svc.checkApiBase(body.api_base);
   if (base.error) return bad(res, base.error);
+  const sites = svc.checkSites(body.sites);
+  if (sites.error) return bad(res, sites.error);
   if (await Client.exists({ code })) return bad(res, "That code is taken.");
   const settings = await deals.billingSettings();
   // The first deal: as sent, else the standard one; it starts when billing does.
@@ -86,7 +88,7 @@ router.post("/clients", allow("clients.manage"), async (req, res) => {
     term = checked.term;
   }
   const { key, key_enc } = svc.fresh();
-  const client = new Client({ code, api_url: api.url, api_base: base.base, key_enc, name: body.name });
+  const client = new Client({ code, api_url: api.url, api_base: base.base, key_enc, name: body.name, sites: sites.sites });
   client.set({ "plan.cycle": settings.cycle, "plan.currency": settings.currency, "plan.due_days": settings.due_days, "plan.grace_days": settings.grace_days, "plan.overdue_action": settings.overdue_action });
   client.set(editable(body));
   const problem = checkContract(client);
@@ -96,7 +98,7 @@ router.post("/clients", allow("clients.manage"), async (req, res) => {
     const w = deals.billingWindow(client);
     await Term.create({ ...term, client: client._id, effective_from: body.term?.effective_from && deals.DAY.test(body.term.effective_from) ? body.term.effective_from : w.from ?? deals.dayIn(), by: req.user.email });
   }
-  audit(req, "client.create", { client: client._id, detail: { code, model: client.model, product: client.product, our_share: term?.our_share ?? null } });
+  audit(req, "client.create", { client: client._id, detail: { code, model: client.model, product: client.product, our_share: term?.our_share ?? null, sites: sites.sites.map((s) => s.key) } });
   res.status(201).json({ status: true, data: { client: svc.view(client), platform_key: key, env: svc.envFor(code, key) } });
 });
 
@@ -117,6 +119,11 @@ router.patch("/clients/:id", allow("clients.manage"), load, async (req, res) => 
     const base = svc.checkApiBase(req.body.api_base);
     if (base.error) return bad(res, base.error);
     changes.api_base = base.base;
+  }
+  if (req.body?.sites !== undefined) {
+    const sites = svc.checkSites(req.body.sites);
+    if (sites.error) return bad(res, sites.error);
+    changes.sites = sites.sites;
   }
   req.client.set(changes);
   const problem = checkContract(req.client);
