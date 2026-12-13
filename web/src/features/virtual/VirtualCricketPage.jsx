@@ -526,6 +526,12 @@ function NewMatchDialog({ teams, onClose }) {
 
 // ---- The director's settings ----
 
+/** An ISO time as the value of a datetime-local input (this browser's time zone). */
+const toLocalInput = (iso) => {
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+};
+
 function SettingsDialog({ settings, onClose }) {
   const [s, setS] = useState(settings);
   const num = (val) => (val === "" ? 0 : Number(val));
@@ -560,6 +566,27 @@ function SettingsDialog({ settings, onClose }) {
               <Input type="number" value={s[key]} onChange={(e) => setS({ ...s, [key]: num(e.target.value) })} />
             </Field>
           ))}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Run until (no match starts after this; empty = no end)">
+            <Input
+              type="datetime-local"
+              value={s.runUntil ? toLocalInput(s.runUntil) : ""}
+              onChange={(e) => setS({ ...s, runUntil: e.target.value ? new Date(e.target.value).toISOString() : null })}
+            />
+          </Field>
+          <Field label="Drama (new matches)">
+            <select
+              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+              value={s.drama ?? 0}
+              onChange={(e) => setS({ ...s, drama: Number(e.target.value) })}
+            >
+              <option value={0}>0: plain</option>
+              <option value={1}>1: some swings</option>
+              <option value={2}>2: big swings, close finishes</option>
+              <option value={3}>3: every chase swings and goes to the wire</option>
+            </select>
+          </Field>
         </div>
         <div className="overflow-auto">
           <table className="w-full text-sm">
@@ -707,6 +734,8 @@ export default function VirtualCricketPage() {
                   {!d.running ? "Paused" : d.settings.enabled ? "Running" : "Not scheduling new matches"}
                 </Badge>
                 {d.settings.house?.enabled && <Badge variant="secondary">House mode on</Badge>}
+                {d.settings.runUntil && <Badge variant="outline">Until {new Date(d.settings.runUntil).toLocaleString()}</Badge>}
+                {d.settings.drama > 0 && <Badge variant="outline">Drama {d.settings.drama}</Badge>}
               </>
             )}
             {d && operate && (
