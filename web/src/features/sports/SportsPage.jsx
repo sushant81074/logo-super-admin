@@ -202,6 +202,7 @@ function ClientsTab({ data }) {
               ),
             },
             { key: "sports", header: "Sports", cell: (t) => <Switch checked={t.sports_enabled} disabled={!manage} onCheckedChange={(v) => toggle.mutate({ id: t.id, body: { sports_enabled: v } })} aria-label="Sports on" /> },
+            { key: "live", header: "Live sports", cell: (t) => <Switch checked={t.live_enabled === true} disabled={!manage} onCheckedChange={(v) => toggle.mutate({ id: t.id, body: { live_enabled: v } })} aria-label="Live sports on" /> },
             { key: "vcricket", header: "V-Cricket", cell: (t) => <Switch checked={t.vcricket_enabled !== false} disabled={!manage} onCheckedChange={(v) => toggle.mutate({ id: t.id, body: { vcricket_enabled: v } })} aria-label="Virtual cricket on" /> },
             { key: "fantasy", header: "Fantasy", cell: (t) => <Switch checked={t.fantasy_enabled} disabled={!manage} onCheckedChange={(v) => toggle.mutate({ id: t.id, body: { fantasy_enabled: v } })} aria-label="Fantasy on" /> },
             { key: "stakes", header: "Stakes", className: "text-right", cell: (t) => formatINR(figures(t.id)?.sports.stakes) },
@@ -369,17 +370,95 @@ function BookTab({ live, tenants }) {
   );
 }
 
-const BET_STATUSES = ["ACCEPTED", "PENDING", "SETTLED", "VOIDED", "REJECTED"];
+const BET_STATUSES = ["ACCEPTED", "PENDING", "SETTLED", "REJECTED"];
+
+const pad = (n) => String(n).padStart(2, "0");
+const localInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+
+/** Cancels a market's bets from a stretch of time, for one client or all: the odds source did so with its own after a wrong rate. */
+function CancelByTimeDialog({ live, tenants, notice, onClose }) {
+  const [form, setForm] = useState(() => ({ scope: "", from: localInput(notice.from ? new Date(notice.from) : new Date(Date.parse(notice.at) - 5 * 60_000)), to: localInput(new Date(notice.to ?? notice.at)), reason: notice.notice.slice(0, 200) }));
+  const [found, setFound] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const set = (key, value) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    if (key !== "reason") setFound(null);
+  };
+  const send = async (confirm) => {
+    setBusy(true);
+    try {
+      const reply = await live.request("bets:void-window", { marketId: notice.marketId, from: new Date(form.from).toISOString(), to: new Date(form.to).toISOString(), reason: form.reason.trim() || undefined, confirm, ...(form.scope && { tenantId: form.scope }) });
+      if (!confirm) return setFound(reply.bets);
+      notifySuccess(`${reply.voided} bet${reply.voided === 1 ? "" : "s"} cancelled, stakes returned.`);
+      onClose();
+    } catch (error) {
+      notifyError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Cancel bets by time</DialogTitle>
+          <DialogDescription>
+            {notice.fixtureName} · {notice.marketName}. Every bet placed or accepted between the two times gets its money back.
+          </DialogDescription>
+        </DialogHeader>
+        <p className="rounded-lg border px-3 py-2 text-sm">{notice.notice}</p>
+        <ScopePicker tenants={tenants} value={form.scope} onChange={(v) => set("scope", v)} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="From">
+            <Input type="datetime-local" step="1" value={form.from} onChange={(e) => set("from", e.target.value)} />
+          </Field>
+          <Field label="To">
+            <Input type="datetime-local" step="1" value={form.to} onChange={(e) => set("to", e.target.value)} />
+          </Field>
+        </div>
+        <Field label="Reason (kept in the audit log)">
+          <Input value={form.reason} maxLength={200} onChange={(e) => set("reason", e.target.value)} />
+        </Field>
+        {found && (
+          <div className="max-h-48 overflow-y-auto rounded-lg border p-2 text-xs">
+            {found.length === 0 && <p className="text-muted-foreground">No bets in that time.</p>}
+            {found.map((b) => (
+              <p key={b.id} className="flex justify-between gap-3">
+                <span className="truncate">
+                  {tenantName(tenants, b.tenantId)} · {b.userName ?? b.userId} · {betText(b)}
+                </span>
+                <span>{formatINR(b.stake)}</span>
+              </p>
+            ))}
+          </div>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" disabled={busy || !form.from || !form.to} onClick={() => send(false)}>
+            Find bets
+          </Button>
+          <Button variant="destructive" disabled={busy || !found?.length || form.reason.trim().length < 3} onClick={() => send(true)}>
+            Cancel {found?.length || ""} bets
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const betText = (b) => `${b.side ? `${b.side} ` : ""}${b.kind === "LINE" ? `${b.line} @ ${b.rate}` : `${b.selectionName} @ ${b.price}`}`;
 
 function BetsTab({ live, tenants }) {
   const confirm = useConfirm();
   const [scope, setScope] = useState("");
   const [status, setStatus] = useState("ACCEPTED");
   const [rows, setRows] = useState([]);
+  const [notices, setNotices] = useState([]);
+  const [cancelling, setCancelling] = useState(null);
   const load = useCallback(async () => {
     if (live.status !== "ready") return;
     try {
       setRows((await live.request("bets:list", { ...(scope ? { tenantId: scope } : {}), ...(status ? { status } : {}), limit: 100 })).bets);
+      setNotices((await live.request("notices:list", scope ? { tenantId: scope } : {})).notices);
     } catch (error) {
       notifyError(error.message);
     }
@@ -418,6 +497,36 @@ function BetsTab({ live, tenants }) {
           <RefreshCw /> Refresh
         </Button>
       </div>
+      {notices.length > 0 && (
+        <Panel title="Notes from the odds source" description="When it showed a wrong rate it cancels its own bets from those seconds. Cancel ours for the same times, or they stand." bodyClassName="p-0">
+          <ul className="max-h-72 divide-y overflow-y-auto">
+            {notices.map((n) => (
+              <li key={n.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-sm">{n.notice}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {n.fixtureName} · {n.marketName} · {formatDateTime(n.at)} · {n.bets} bet{n.bets === 1 ? "" : "s"}
+                  </p>
+                </div>
+                <Button size="sm" variant="outline" disabled={!n.bets} onClick={() => setCancelling(n)}>
+                  Cancel bets by time
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+      {cancelling && (
+        <CancelByTimeDialog
+          live={live}
+          tenants={tenants}
+          notice={cancelling}
+          onClose={() => {
+            setCancelling(null);
+            load();
+          }}
+        />
+      )}
       <Panel bodyClassName="p-0 pb-2">
         <DataTable
           rows={rows}
@@ -433,8 +542,7 @@ function BetsTab({ live, tenants }) {
               cell: (b) => (
                 <div className="text-xs">
                   <p className="font-medium">
-                    {b.side ? `${b.side} ` : ""}
-                    {b.selectionName} @ {b.price ?? b.rate}
+                    {betText(b)}
                   </p>
                   <p className="text-muted-foreground">
                     {b.fixtureName} · {b.marketName}
@@ -445,7 +553,7 @@ function BetsTab({ live, tenants }) {
             },
             { key: "stake", header: "Stake", className: "text-right", cell: (b) => formatINR(b.stake) },
             { key: "liability", header: "Liability", className: "text-right", cell: (b) => formatINR(b.liability) },
-            { key: "status", header: "Status", cell: (b) => <Badge variant="outline">{String(b.result ?? b.status).toLowerCase()}</Badge> },
+            { key: "status", header: "Status", cell: (b) => <Badge variant="outline">{String(b.outcome ?? b.status).toLowerCase()}</Badge> },
             {
               key: "void",
               header: "",
@@ -489,7 +597,7 @@ function LimitsTab({ live, tenants }) {
   }, [load]);
   const save = async () => {
     try {
-      const body = { tenantId: editing.tenantId ?? null, sport: editing.sport || null, marketType: editing.marketType || null };
+      const body = { tenantId: editing.tenantId ?? null, sport: editing.sport.trim().toUpperCase() || null, marketType: editing.marketType.trim().toUpperCase() || null };
       for (const [key] of LIMIT_FIELDS) body[key] = Number(editing[key]);
       const reply = await live.request("limits:save", body);
       notifySuccess(reply.clamped?.length ? `Saved; tightened to the provider’s rule: ${reply.clamped.join(", ")}.` : "Saved.");
@@ -499,16 +607,33 @@ function LimitsTab({ live, tenants }) {
       notifyError(error.message);
     }
   };
+  // A client's own general rule: without one it is on the standard.
+  const reset = async (r) => {
+    try {
+      await live.request("limits:reset", { tenantId: r.tenantId });
+      notifySuccess(`${tenantName(tenants, r.tenantId)} is back on the standard.`);
+      load();
+    } catch (error) {
+      notifyError(error.message);
+    }
+  };
+  const standard = rows.find((r) => !r.tenantId && !r.sport && !r.marketType);
+  const start = (tenantId) => setEditing({ tenantId, sport: "", marketType: "", ...Object.fromEntries(LIMIT_FIELDS.map(([k]) => [k, standard?.[k] ?? ""])) });
   const scopeOf = (r) => [r.tenantId ? tenantName(tenants, r.tenantId) : "Every client", r.sport ?? "all sports", r.marketType ?? "all markets"].join(" · ");
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">The provider’s rows (every client) set the outer limits; a client’s own rows can only be stricter. At bet time the stricter of the two applies, value by value.</p>
+      <p className="text-sm text-muted-foreground">“Every client · all sports · all markets” is the standard. A client’s own minimum and maximum stake, set here or in its admin, replace the standard’s, up to the most a player may risk on one market. Everything else, and a rule you add for one sport or market, is a ceiling: a client can only be stricter.</p>
       <Panel
         title="Stake limits"
         actions={
-          <Button size="sm" onClick={() => { const base = rows.find((r) => !r.tenantId && !r.sport && !r.marketType); setEditing({ tenantId: null, sport: "", marketType: "", ...Object.fromEntries(LIMIT_FIELDS.map(([k]) => [k, base?.[k] ?? ""])) }); }}>
-            <Plus /> Add a rule for every client
-          </Button>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" disabled={!tenants.length} onClick={() => start(tenants[0].id)}>
+              <Plus /> Set a client’s limits
+            </Button>
+            <Button size="sm" onClick={() => start(null)}>
+              <Plus /> Add a rule for every client
+            </Button>
+          </div>
         }
         bodyClassName="p-0 pb-2"
       >
@@ -523,12 +648,18 @@ function LimitsTab({ live, tenants }) {
               key: "edit",
               header: "",
               className: "text-right",
-              cell: (r) =>
-                !r.tenantId && (
+              cell: (r) => (
+                <div className="flex justify-end gap-2">
+                  {r.tenantId && !r.sport && !r.marketType && (
+                    <Button size="sm" variant="ghost" onClick={() => reset(r)}>
+                      Use the standard
+                    </Button>
+                  )}
                   <Button size="sm" variant="outline" onClick={() => setEditing({ ...r, sport: r.sport ?? "", marketType: r.marketType ?? "" })}>
                     Edit
                   </Button>
-                ),
+                </div>
+              ),
             },
           ]}
         />
@@ -536,8 +667,8 @@ function LimitsTab({ live, tenants }) {
       <Dialog open={Boolean(editing)} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Limit for every client</DialogTitle>
-            <DialogDescription>Empty sport or market type: all of them. Every value is needed; clients can set stricter ones for their own players.</DialogDescription>
+            <DialogTitle>{editing?.tenantId ? `Limits for ${tenantName(tenants, editing.tenantId)}` : "Limits for every client"}</DialogTitle>
+            <DialogDescription>Empty sport or market type: all of them. Every value is needed. {editing?.tenantId ? "The client’s admin sees these and can change them." : "Clients can set their own for their players."}</DialogDescription>
           </DialogHeader>
           {editing && (
             <form
@@ -547,11 +678,29 @@ function LimitsTab({ live, tenants }) {
                 save();
               }}
             >
+              {editing.tenantId && !editing.id && (
+                <div className="sm:col-span-2">
+                  <Field label="Client">
+                    <Select value={editing.tenantId} onValueChange={(tenantId) => setEditing({ ...editing, tenantId })}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {tenants.map((t) => (
+                          <SelectItem key={t.id} value={t.id}>
+                            {t.client?.name ?? t.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </div>
+              )}
               <Field label="Sport">
-                <Input value={editing.sport} onChange={(e) => setEditing({ ...editing, sport: e.target.value })} placeholder="e.g. cricket" />
+                <Input disabled={Boolean(editing.id)} value={editing.sport} onChange={(e) => setEditing({ ...editing, sport: e.target.value })} placeholder="e.g. cricket" />
               </Field>
               <Field label="Market type">
-                <Input value={editing.marketType} onChange={(e) => setEditing({ ...editing, marketType: e.target.value })} placeholder="e.g. MATCH_ODDS" />
+                <Input disabled={Boolean(editing.id)} value={editing.marketType} onChange={(e) => setEditing({ ...editing, marketType: e.target.value })} placeholder="e.g. MATCH_ODDS" />
               </Field>
               {LIMIT_FIELDS.map(([key, label]) => (
                 <Field key={key} label={label}>

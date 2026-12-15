@@ -62,7 +62,7 @@ router.get("/sports/tenants", allow("panel.read"), async (req, res) => {
 // Adds a games client to the sportsbook (or links it to a tenant that exists).
 // api_key / token_secret: the client panel's SPORTSBOOK_API_KEY and SPORTS_TOKEN_SECRET.
 router.post("/sports/tenants", allow("clients.manage"), async (req, res) => {
-  const { client: clientId, tenant_id: tenantId, api_key: apiKey, token_secret: tokenSecret, sports_enabled: sports = true, fantasy_enabled: fantasy = true, vcricket_enabled: vcricket = true, link_only: linkOnly = false } = req.body ?? {};
+  const { client: clientId, tenant_id: tenantId, api_key: apiKey, token_secret: tokenSecret, sports_enabled: sports = true, fantasy_enabled: fantasy = true, vcricket_enabled: vcricket = true, live_enabled: live = false, link_only: linkOnly = false } = req.body ?? {};
   const client = /^[a-f0-9]{24}$/.test(String(clientId)) ? await Client.findOne({ _id: clientId, archived: false }) : null;
   if (!client) return res.status(404).json({ status: false, message: "Unknown client." });
   if (client.product === "matka") return res.status(400).json({ status: false, message: "Matka panels have no sports." });
@@ -81,6 +81,7 @@ router.post("/sports/tenants", allow("clients.manage"), async (req, res) => {
       sports_enabled: Boolean(sports),
       fantasy_enabled: Boolean(fantasy),
       vcricket_enabled: Boolean(vcricket),
+      live_enabled: Boolean(live),
     });
   }
   if (!r.ok) return pass(res, r);
@@ -93,7 +94,7 @@ router.post("/sports/tenants", allow("clients.manage"), async (req, res) => {
 router.patch("/sports/tenants/:id", allow("clients.manage"), async (req, res) => {
   if (!TENANT_ID.test(req.params.id) && req.params.id !== "default") return res.status(404).json({ status: false, message: "Unknown sportsbook client." });
   const body = {};
-  for (const key of ["name", "platform_url", "api_key", "token_secret", "sports_enabled", "fantasy_enabled", "vcricket_enabled"]) if (req.body?.[key] !== undefined) body[key] = req.body[key];
+  for (const key of ["name", "platform_url", "api_key", "token_secret", "sports_enabled", "fantasy_enabled", "vcricket_enabled", "live_enabled"]) if (req.body?.[key] !== undefined) body[key] = req.body[key];
   const r = await provider(req, "PATCH", `/tenants/${encodeURIComponent(req.params.id)}`, body);
   const client = await Client.findOne({ sports_tenant: req.params.id }).lean();
   audit(req, "sports.tenant_update", { client: client?._id ?? null, detail: { tenant: req.params.id, fields: Object.keys(body), ok: r.ok } });
