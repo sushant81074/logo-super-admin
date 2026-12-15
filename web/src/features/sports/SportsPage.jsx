@@ -22,6 +22,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 
 import { useSportsConsole } from "./console";
 
+// The sports of the live feed, each on or off per client. A new one is off everywhere until switched on here.
+const LIVE_SPORTS = [
+  ["CRICKET", "Cricket"],
+  ["FOOTBALL", "Football"],
+  ["TENNIS", "Tennis"],
+];
+
 const useTenants = () => useQuery({ queryKey: ["sports-tenants"], queryFn: () => api.get("sports/tenants").then((r) => r.data), retry: false });
 const tenantName = (tenants, id) => tenants?.find((t) => t.id === id)?.client?.name ?? tenants?.find((t) => t.id === id)?.name ?? id;
 
@@ -202,7 +209,33 @@ function ClientsTab({ data }) {
               ),
             },
             { key: "sports", header: "Sports", cell: (t) => <Switch checked={t.sports_enabled} disabled={!manage} onCheckedChange={(v) => toggle.mutate({ id: t.id, body: { sports_enabled: v } })} aria-label="Sports on" /> },
-            { key: "live", header: "Live sports", cell: (t) => <Switch checked={t.live_enabled === true} disabled={!manage} onCheckedChange={(v) => toggle.mutate({ id: t.id, body: { live_enabled: v } })} aria-label="Live sports on" /> },
+            {
+              key: "live",
+              header: "Live sports",
+              cell: (t) => (
+                <div className="flex items-center gap-2">
+                  <Switch checked={t.live_enabled === true} disabled={!manage} onCheckedChange={(v) => toggle.mutate({ id: t.id, body: { live_enabled: v } })} aria-label="Live sports on" />
+                  <div className="flex gap-1">
+                    {LIVE_SPORTS.map(([code, label]) => {
+                      const sports = t.live_sports ?? [];
+                      const on = sports.includes(code);
+                      return (
+                        <Button
+                          key={code}
+                          size="sm"
+                          variant={on ? "default" : "outline"}
+                          aria-pressed={on}
+                          disabled={!manage || t.live_enabled !== true}
+                          onClick={() => toggle.mutate({ id: t.id, body: { live_sports: on ? sports.filter((s) => s !== code) : [...sports, code] } })}
+                        >
+                          {label}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ),
+            },
             { key: "vcricket", header: "V-Cricket", cell: (t) => <Switch checked={t.vcricket_enabled !== false} disabled={!manage} onCheckedChange={(v) => toggle.mutate({ id: t.id, body: { vcricket_enabled: v } })} aria-label="Virtual cricket on" /> },
             { key: "fantasy", header: "Fantasy", cell: (t) => <Switch checked={t.fantasy_enabled} disabled={!manage} onCheckedChange={(v) => toggle.mutate({ id: t.id, body: { fantasy_enabled: v } })} aria-label="Fantasy on" /> },
             { key: "stakes", header: "Stakes", className: "text-right", cell: (t) => formatINR(figures(t.id)?.sports.stakes) },

@@ -94,7 +94,7 @@ router.post("/sports/tenants", allow("clients.manage"), async (req, res) => {
 router.patch("/sports/tenants/:id", allow("clients.manage"), async (req, res) => {
   if (!TENANT_ID.test(req.params.id) && req.params.id !== "default") return res.status(404).json({ status: false, message: "Unknown sportsbook client." });
   const body = {};
-  for (const key of ["name", "platform_url", "api_key", "token_secret", "sports_enabled", "fantasy_enabled", "vcricket_enabled", "live_enabled"]) if (req.body?.[key] !== undefined) body[key] = req.body[key];
+  for (const key of ["name", "platform_url", "api_key", "token_secret", "sports_enabled", "fantasy_enabled", "vcricket_enabled", "live_enabled", "live_sports"]) if (req.body?.[key] !== undefined) body[key] = req.body[key];
   const r = await provider(req, "PATCH", `/tenants/${encodeURIComponent(req.params.id)}`, body);
   const client = await Client.findOne({ sports_tenant: req.params.id }).lean();
   audit(req, "sports.tenant_update", { client: client?._id ?? null, detail: { tenant: req.params.id, fields: Object.keys(body), ok: r.ok } });
