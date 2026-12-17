@@ -10,7 +10,8 @@
     "jackofalltrades",
     "mystakebt",
     "donbt",
-    "kasino"
+    "kasino",
+    "indie"
   ],
   "themes": {
     "parimth": {
@@ -63,6 +64,10 @@
     },
     "frestbt": {
       "layout": "frestbt",
+      "mode": "dark"
+    },
+    "indie": {
+      "layout": "indie",
       "mode": "dark"
     }
   }
