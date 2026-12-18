@@ -11,7 +11,8 @@
     "mystakebt",
     "donbt",
     "kasino",
-    "indie"
+    "indie",
+    "velora"
   ],
   "themes": {
     "parimth": {
@@ -68,6 +69,10 @@
     },
     "indie": {
       "layout": "indie",
+      "mode": "dark"
+    },
+    "velora": {
+      "layout": "velora",
       "mode": "dark"
     }
   }
